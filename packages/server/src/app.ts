@@ -343,6 +343,18 @@ export function originAllowed(req: FastifyRequest, config: ServerConfig): boolea
   }
 }
 
+/**
+ * How long browsers and phones may keep the web client's files. Vite puts a hash of each file's
+ * contents in its name under /assets/, so those never change and are kept for a year without
+ * asking again. index.html and sw.js are checked on every load, so a new version shows up at
+ * once. Everything else (icons, the manifest) keeps the default of checking each time.
+ */
+export function webCacheHeaders(reply: FastifyReply, file: string): void {
+  const rel = file.split(path.sep).join("/");
+  if (/(^|\/)assets\/[^/]+$/.test(rel)) void reply.header("cache-control", "public, max-age=31536000, immutable");
+  else if (/(^|\/)(index\.html|sw\.js)$/.test(rel)) void reply.header("cache-control", "no-cache");
+}
+
 /** Serves the built web client, with index.html for every app route. */
 function serveWeb(app: FastifyInstance, config: ServerConfig): void {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -352,7 +364,7 @@ function serveWeb(app: FastifyInstance, config: ServerConfig): void {
     app.get("/", async (_req, reply) => reply.type("text/plain").send("Dendrop server is running. The web client isn't built (npm run build)."));
     return;
   }
-  void app.register(fastifyStatic, { root: webDir, wildcard: false });
+  void app.register(fastifyStatic, { root: webDir, wildcard: false, setHeaders: webCacheHeaders });
   app.setNotFoundHandler((req: FastifyRequest, reply: FastifyReply) => {
     if (req.method !== "GET" || req.url.startsWith("/api/")) return reply.code(404).send({ error: "Not found" });
     return reply.sendFile("index.html");

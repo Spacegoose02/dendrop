@@ -7,9 +7,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -35,6 +37,11 @@ public class MainActivity extends BridgeActivity {
 
     private static volatile boolean inForeground = false;
     private static final long PUSH_SYNC_INTERVAL_MS = 30_000;
+    /** The raccoon launch screen stays up until the page shows something, but never longer than this. */
+    private static final long SPLASH_MAX_MS = 8_000;
+
+    /** Set once the WebView has drawn the page (Dendrop's own splash, or the setup page). */
+    private volatile boolean pageVisible = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable pushSync = new Runnable() {
@@ -61,18 +68,35 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Keep the raccoon on screen while the page loads, instead of an empty grey WebView.
+        long splashUntil = SystemClock.uptimeMillis() + SPLASH_MAX_MS;
+        SplashScreen.installSplashScreen(this).setKeepOnScreenCondition(() -> !pageVisible && SystemClock.uptimeMillis() < splashUntil);
         registerPlugin(DendropPlugin.class);
         config = buildConfig();
         super.onCreate(savedInstanceState);
-        if (bridge == null) return; // No WebView on this device; Capacitor shows its own message.
+        if (bridge == null) {
+            pageVisible = true;
+            return; // No WebView on this device; Capacitor shows its own message.
+        }
 
         Notifier.createChannels(this);
         bridge.setWebViewClient(new DendropWebViewClient(bridge));
         bridge.addWebViewListener(
             new WebViewListener() {
                 @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    pageVisible = true;
+                }
+
+                @Override
                 public void onPageLoaded(WebView webView) {
+                    pageVisible = true;
                     PushRegistrar.syncIfNeeded(MainActivity.this);
+                }
+
+                @Override
+                public void onReceivedError(WebView webView) {
+                    pageVisible = true;
                 }
             }
         );
