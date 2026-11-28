@@ -222,6 +222,8 @@ export async function buildApp(
     if (token && session?.renewedMaxAgeSeconds && !req.headers.upgrade) setSessionCookie(ctx, reply, token, session.renewedMaxAgeSeconds);
   });
 
+  // Open notification streams would keep the server from closing.
+  app.addHook("preClose", async () => ctx.push.closeAll());
   app.addHook("onClose", async () => {
     ctx.gateway.closeAll();
     ctx.gifs.close();

@@ -16,6 +16,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Built-in notifications: a connection to your own server, kept open by a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Asked once, so the connection keeps working while the phone sleeps. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"
@@ -85,6 +91,22 @@
             android:foregroundServiceType="microphone"
             android:stopWithTask="true"
             android:exported="false" />
+
+        <!-- Built-in notifications: keeps a quiet connection to your Dendrop server. -->
+        <service
+            android:name=".push.PushStreamService"
+            android:foregroundServiceType="remoteMessaging"
+            android:exported="false" />
+
+        <!-- Reconnects after the phone restarts or the app is updated. -->
+        <receiver
+            android:name=".push.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Receives content-free pushes from the UnifiedPush distributor (for example the ntfy app). -->
         <service

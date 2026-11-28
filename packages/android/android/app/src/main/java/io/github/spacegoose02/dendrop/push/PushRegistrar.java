@@ -21,9 +21,10 @@ import org.json.JSONObject;
 /**
  * Keeps the Dendrop server told where to send this phone's pushes.
  *
- * The UnifiedPush distributor (for example the ntfy app) hands us an endpoint URL and Web Push
- * keys. We send them to the server with the WebView's session cookie, so the server knows which
- * signed-in account this phone belongs to. See packages/android/README.md for the server contract.
+ * Built in, the endpoint is dendrop://stream/<device id> and the server writes wake-ups down the
+ * app's own connection ({@link PushStreamService}). With a UnifiedPush app (for example ntfy), it
+ * hands us an endpoint URL and Web Push keys. Either way we send it to the server with the
+ * WebView's session cookie, so the server knows which signed-in account this phone belongs to. See packages/android/README.md for the server contract.
  */
 public final class PushRegistrar {
 
@@ -37,6 +38,13 @@ public final class PushRegistrar {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_SYNCED = "syncedFingerprint";
     private static final String KEY_STATUS = "status";
+    private static final String KEY_MODE = "mode";
+    private static final String KEY_DEVICE = "deviceId";
+
+    /** The app's own connection to the server: nothing else to install. */
+    public static final String MODE_BUILTIN = "builtin";
+    /** A UnifiedPush app such as ntfy delivers the pushes. */
+    public static final String MODE_UNIFIEDPUSH = "unifiedpush";
 
     /** What the setup page shows about the server side of push. */
     public static final String STATUS_NOT_SYNCED = "not-synced";
@@ -61,6 +69,50 @@ public final class PushRegistrar {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
     }
 
+    /**
+     * How this phone gets notifications. Phones that turned them on before the built-in
+     * connection existed keep using their push app until someone switches.
+     */
+    public static String getMode(Context context) {
+        SharedPreferences p = prefs(context);
+        String mode = p.getString(KEY_MODE, null);
+        if (mode != null) return mode;
+        return p.getBoolean(KEY_ENABLED, false) ? MODE_UNIFIEDPUSH : MODE_BUILTIN;
+    }
+
+    public static void setMode(Context context, String mode) {
+        prefs(context).edit().putString(KEY_MODE, mode).apply();
+    }
+
+    /** A random id for this install, which names its built-in connection on the server. */
+    public static String deviceId(Context context) {
+        SharedPreferences p = prefs(context);
+        String id = p.getString(KEY_DEVICE, null);
+        if (id == null) {
+            byte[] bytes = new byte[18];
+            new java.security.SecureRandom().nextBytes(bytes);
+            id = android.util.Base64.encodeToString(bytes, android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
+            p.edit().putString(KEY_DEVICE, id).apply();
+        }
+        return id;
+    }
+
+    public static String builtinEndpoint(Context context) {
+        return "dendrop://stream/" + deviceId(context);
+    }
+
+    /** Uses the built-in connection's endpoint (sent to the server on the next sync). */
+    public static void useBuiltinEndpoint(Context context) {
+        String endpoint = builtinEndpoint(context);
+        if (!endpoint.equals(getEndpoint(context))) saveEndpoint(context, endpoint, null, null);
+    }
+
+    /** The server doesn't know this phone (any more): send the endpoint again. */
+    static void markNotSynced(Context context) {
+        prefs(context).edit().remove(KEY_SYNCED).apply();
+        setStatus(context, STATUS_NOT_SYNCED);
+    }
+
     @Nullable
     public static String getEndpoint(Context context) {
         return prefs(context).getString(KEY_ENDPOINT, null);
@@ -70,7 +122,7 @@ public final class PushRegistrar {
         return prefs(context).getString(KEY_STATUS, STATUS_NOT_SYNCED);
     }
 
-    private static void setStatus(Context context, String status) {
+    static void setStatus(Context context, String status) {
         prefs(context).edit().putString(KEY_STATUS, status).apply();
     }
 
@@ -115,11 +167,13 @@ public final class PushRegistrar {
         IO.execute(() -> syncNow(app));
     }
 
-    private static void syncNow(Context context) {
+    /** Sends the endpoint now, on this thread. Returns the new status. */
+    static String syncNow(Context context) {
         String server = ServerSettings.getServerUrl(context);
         SharedPreferences p = prefs(context);
         String endpoint = p.getString(KEY_ENDPOINT, null);
-        if (server == null || endpoint == null) return;
+        if (server == null || endpoint == null) return getStatus(context);
+        boolean builtin = endpoint.startsWith("dendrop:");
         try {
             JSONObject keys = new JSONObject();
             if (p.getString(KEY_P256DH, null) != null) {
@@ -128,15 +182,17 @@ public final class PushRegistrar {
             JSONObject body = new JSONObject()
                 .put("endpoint", endpoint)
                 .put("keys", keys)
-                .put("provider", "unifiedpush")
+                .put("provider", builtin ? MODE_BUILTIN : MODE_UNIFIEDPUSH)
                 .put("deviceName", Build.MANUFACTURER + " " + Build.MODEL);
             int code = request(server, "POST", body);
             if (code >= 200 && code < 300) {
                 p.edit().putString(KEY_SYNCED, fingerprint(server, endpoint)).apply();
                 setStatus(context, STATUS_SYNCED);
+                if (builtin) PushStreamService.nudge();
             } else if (code == 401) {
                 setStatus(context, STATUS_SIGNED_OUT);
-            } else if (code == 404 || code == 405) {
+            } else if (code == 404 || code == 405 || (builtin && code == 400)) {
+                // 400 for the built-in endpoint: a server from before it existed.
                 setStatus(context, STATUS_SERVER_UNSUPPORTED);
             } else {
                 setStatus(context, STATUS_ERROR);
@@ -145,6 +201,7 @@ public final class PushRegistrar {
             Log.i(TAG, "Couldn't send the push endpoint to the server", e);
             setStatus(context, STATUS_ERROR);
         }
+        return getStatus(context);
     }
 
     /** The server's optional VAPID public key, or null when it has none or doesn't do push yet. */

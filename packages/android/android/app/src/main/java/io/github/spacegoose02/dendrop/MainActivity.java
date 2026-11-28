@@ -20,6 +20,7 @@ import com.getcapacitor.WebViewListener;
 import io.github.spacegoose02.dendrop.call.IncomingCalls;
 import io.github.spacegoose02.dendrop.push.Notifier;
 import io.github.spacegoose02.dendrop.push.PushRegistrar;
+import io.github.spacegoose02.dendrop.push.PushStreamService;
 
 /**
  * Opens the Dendrop web client from the user's own server, so the app always matches the server's
@@ -147,6 +148,8 @@ public class MainActivity extends BridgeActivity {
         IncomingCalls.stop(this);
         handler.removeCallbacks(pushSync);
         handler.post(pushSync);
+        // The built-in notification connection: started (or woken, after signing in) while the app is in front.
+        PushStreamService.start(this);
         if (bridge != null) UpdateChecker.maybeCheck(this);
     }
 

@@ -30,6 +30,8 @@ public final class Notifier {
     public static final String CHANNEL_BUBBLES = "bubbles";
     /** The quiet "Call in progress" notification that keeps a call going with the screen off. */
     public static final String CHANNEL_ONGOING_CALL = "call_ongoing";
+    /** The silent notification the built-in connection needs while it runs (people can hide this channel). */
+    public static final String CHANNEL_CONNECTION = "connection";
     /** Opens the app on the incoming call screen (over the lock screen). */
     public static final String ACTION_CALL = "io.github.spacegoose02.dendrop.CALL";
 
@@ -81,7 +83,17 @@ public final class Notifier {
         ongoing.setDescription(context.getString(R.string.channel_ongoing_call_description));
         ongoing.setSound(null, null);
         ongoing.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        NotificationChannel connection = new NotificationChannel(
+            CHANNEL_CONNECTION,
+            context.getString(R.string.channel_connection),
+            NotificationManager.IMPORTANCE_MIN
+        );
+        connection.setDescription(context.getString(R.string.channel_connection_description));
+        connection.setSound(null, null);
+        connection.setShowBadge(false);
+        connection.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         nm.deleteNotificationChannel(OLD_CHANNEL_CALLS);
+        nm.createNotificationChannel(connection);
         nm.createNotificationChannel(messages);
         nm.createNotificationChannel(calls);
         nm.createNotificationChannel(bubbles);

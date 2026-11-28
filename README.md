@@ -134,11 +134,15 @@ Already run your own LiveKit server? Set `DENDROP_LIVEKIT_URL`, `DENDROP_LIVEKIT
 
 ### Phone notifications
 
-The Android app sends notifications through [ntfy](https://ntfy.sh). Install the ntfy app on
-the phone and pick it in Dendrop; it uses ntfy.sh unless you point it at your own ntfy server,
-so there's nothing to run on Unraid. Notifications say only "new message" or "incoming call".
-If your own ntfy server is on the home network over plain `http://`, set
-`DENDROP_PUSH_ALLOW_HTTP=true`.
+The Android app gets notifications straight from your Dendrop server: turn them on in the app
+and it keeps a quiet connection open to the server, with no other app to install, no Google
+and nothing extra to run on Unraid. Notifications say only "new message" or "incoming call".
+If your server sits behind a reverse proxy, let `/api/push/stream` stay open (it's a
+Server-Sent Events stream with a keep-alive every 50 seconds; nginx needs no change, since the
+server turns buffering off itself).
+
+People who'd rather use [ntfy](https://ntfy.sh) can still pick it in the app instead. If your own
+ntfy server is on the home network over plain `http://`, set `DENDROP_PUSH_ALLOW_HTTP=true`.
 
 The iPhone app gets notifications and rings calls on iOS's own call screen through Apple, which
 only works with a push key from the Apple developer account that builds the app. Put the key file

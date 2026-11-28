@@ -41,11 +41,38 @@ const APNS_ALERTS: Record<Exclude<PushKind, "call">, { title: string; body: stri
  */
 const APNS_ENDPOINT = /^(apns|apns-voip):\/\/(production|sandbox)\/([0-9a-f]+)$/;
 
-/** Sends content-free wake-ups to phones (UnifiedPush, any Web Push endpoint, or Apple's APNs for iPhones). */
+/**
+ * Android phones without a push app: dendrop://stream/<device id>. The Android app keeps a
+ * connection open to GET /api/push/stream and the server writes the wake-ups straight to it, so
+ * no outside push service (Google, ntfy) is involved at all.
+ */
+const STREAM_ENDPOINT = /^dendrop:\/\/stream\/([A-Za-z0-9_-]{16,64})$/;
+
+export function streamEndpoint(deviceId: string): string | null {
+  const endpoint = `dendrop://stream/${deviceId}`;
+  return STREAM_ENDPOINT.test(endpoint) ? endpoint : null;
+}
+
+/** An open stream: write() sends one wake-up, end() closes it. */
+export interface PushStream {
+  write(kind: PushKind): void;
+  end(): void;
+}
+
+/**
+ * Sends content-free wake-ups to phones: straight down the Android app's own connection, through
+ * UnifiedPush or any Web Push endpoint, or through Apple's APNs for iPhones.
+ */
 export class PushService {
   readonly vapidPublicKey: string;
+  /** How often an open built-in connection gets a keep-alive, so phone networks don't drop it. */
+  streamHeartbeatMs = 50_000;
   private readonly vapidPrivateKey: string;
   private readonly apns: ApnsClient | null;
+  /** Built-in Android connections, by endpoint (a phone can briefly have two while it reconnects). */
+  private readonly streams = new Map<string, Set<PushStream>>();
+  /** Wake-ups for built-in phones that were offline: kind -> when it stops mattering. */
+  private readonly pending = new Map<string, Map<PushKind, number>>();
 
   constructor(
     private readonly db: Db,
@@ -74,6 +101,15 @@ export class PushService {
     const endpoint = typeof input.endpoint === "string" ? input.endpoint.trim() : "";
     if (endpoint.startsWith("apns")) {
       this.subscribeApns(userId, endpoint, input);
+      return;
+    }
+    if (endpoint.startsWith("dendrop:")) {
+      if (!STREAM_ENDPOINT.test(endpoint)) throw new HttpError(400, "endpoint must be dendrop://stream/<device id>");
+      const deviceName = typeof input.deviceName === "string" ? input.deviceName.slice(0, 100) : null;
+      // A phone that signs in as someone else: the old account's connection must not keep listening.
+      const owner = this.ownerOf(endpoint);
+      if (owner !== null && owner !== userId) this.closeStreams(endpoint);
+      this.save(endpoint, userId, null, null, "builtin", deviceName);
       return;
     }
     let url: URL;
@@ -118,7 +154,71 @@ export class PushService {
 
   unsubscribe(userId: number, endpoint: unknown): boolean {
     if (typeof endpoint !== "string") throw new HttpError(400, "endpoint is required");
-    return Number(this.db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").run(endpoint, userId).changes) > 0;
+    const removed = Number(this.db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").run(endpoint, userId).changes) > 0;
+    if (removed) {
+      this.closeStreams(endpoint);
+      this.pending.delete(endpoint);
+    }
+    return removed;
+  }
+
+  /** Who a subscription belongs to, or null. */
+  ownerOf(endpoint: string): number | null {
+    const row = this.db.prepare("SELECT user_id FROM push_subscriptions WHERE endpoint = ?").get(endpoint) as { user_id: number } | undefined;
+    return row ? row.user_id : null;
+  }
+
+  /**
+   * A built-in Android phone connected. Sends what it missed while it was away (at most one
+   * wake-up per kind, and only those still worth showing), then everything new as it happens.
+   * Returns the function to call when the connection closes.
+   */
+  attachStream(endpoint: string, stream: PushStream): () => void {
+    let set = this.streams.get(endpoint);
+    if (!set) this.streams.set(endpoint, (set = new Set()));
+    set.add(stream);
+    const missed = this.pending.get(endpoint);
+    this.pending.delete(endpoint);
+    if (missed) {
+      const t = Date.now();
+      for (const [kind, until] of missed) if (until > t) stream.write(kind);
+    }
+    return () => {
+      const s = this.streams.get(endpoint);
+      if (!s) return;
+      s.delete(stream);
+      if (s.size === 0) this.streams.delete(endpoint);
+    };
+  }
+
+  /** How many built-in phones are connected right now (for tests and the health page). */
+  get streamCount(): number {
+    return this.streams.size;
+  }
+
+  private closeStreams(endpoint: string): void {
+    const set = this.streams.get(endpoint);
+    this.streams.delete(endpoint);
+    for (const stream of set ?? []) stream.end();
+  }
+
+  /** Closes every built-in connection, when the server shuts down. */
+  closeAll(): void {
+    for (const endpoint of [...this.streams.keys()]) this.closeStreams(endpoint);
+    this.pending.clear();
+  }
+
+  private sendStream(endpoint: string, kind: PushKind, ttl: number): void {
+    const set = this.streams.get(endpoint);
+    if (set && set.size > 0) {
+      for (const stream of set) stream.write(kind);
+      this.db.prepare("UPDATE push_subscriptions SET last_sent_at = ? WHERE endpoint = ?").run(now(), endpoint);
+      return;
+    }
+    // Offline (no signal, or the phone restarted): keep it until it reconnects or it's too old.
+    let kinds = this.pending.get(endpoint);
+    if (!kinds) this.pending.set(endpoint, (kinds = new Map()));
+    kinds.set(kind, Date.now() + ttl * 1000);
   }
 
   /** Sends a wake-up to every phone of these people. Never throws; gone endpoints are dropped. */
@@ -136,6 +236,10 @@ export class PushService {
     const urgency = kind === "event" ? "normal" : "high";
     // A call is over in a minute and an event reminder in an hour; a message can wait a day.
     const ttl = kind === "call" ? 45 : kind === "event" ? 3600 : 24 * 3600;
+    if (STREAM_ENDPOINT.test(r.endpoint)) {
+      this.sendStream(r.endpoint, kind, ttl);
+      return;
+    }
     try {
       let status: number;
       const apns = APNS_ENDPOINT.exec(r.endpoint);
