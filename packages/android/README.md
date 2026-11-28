@@ -21,6 +21,11 @@ from your own server, plus the native bits a phone needs: notifications, the inc
   in chat still open in the browser.
 - **Plain `http://` addresses are allowed** for servers on a home network (for example
   `http://192.168.1.20:8080`). Prefer HTTPS when the server is reachable from outside.
+- **Opening the app.** The raccoon launch screen stays up until the page has drawn (at most 8
+  seconds), and the page itself starts on the same raccoon before its code has loaded, so there's
+  no empty grey screen. The app's code is kept by the WebView for a year (its file names change
+  with each version), and the chats you saw last time are kept on the phone and shown at once
+  while fresh ones load in the background. Signing out clears them.
 - **Back** goes back inside the app, and on the first screen sends the app to the background
   instead of closing it.
 

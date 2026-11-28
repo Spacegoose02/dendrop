@@ -28,6 +28,7 @@ import type {
 } from "@dendrop/shared";
 import { isVoiceKind, matchesKeyword } from "@dendrop/shared";
 import { api, connectGateway, logout } from "./api.ts";
+import { loadBoot, saveBoot, unreadList } from "./boot.ts";
 import { PresencePicker, UnreadBadge } from "./Unread.tsx";
 import { ServerRail } from "./Rail.tsx";
 import { AppCorner } from "./Downloads.tsx";
@@ -104,10 +105,22 @@ const viewConversation = (v: View, servers: ChatServer[]): number | null => {
  * Holds the live state the gateway keeps up to date.
  */
 export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+  /** What this device showed last time, shown until the server's fresh lists arrive. */
+  const [boot] = useState(() => {
+    const b = loadBoot();
+    return b && b.me.id === initialMe.id ? b : null;
+  });
   const [me, setMe] = useState(initialMe);
+  // The server's answer to "who am I" arrives after a start from saved data: take it in.
+  const firstMe = useRef(initialMe);
+  useEffect(() => {
+    if (initialMe !== firstMe.current) setMe((m) => ({ ...m, ...initialMe }));
+  }, [initialMe]);
+  /** Set once the server's lists have arrived, so only fresh data is saved for next time. */
+  const loadedRef = useRef(false);
   useVoiceKeybinds();
   const [dialog, setDialog] = useState<"group" | null>(null);
-  const [server, setServer] = useState<ServerInfo | null>(null);
+  const [server, setServer] = useState<ServerInfo | null>(boot?.server ?? null);
   const [calls, setCalls] = useState<Record<number, Call>>({});
   /** The call this device is in. */
   const [inCall, setInCall] = useState<CallJoin | null>(null);
@@ -144,7 +157,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
   const [view, setView] = useState<View>(() => popout ?? { kind: "friends" });
   /** On phones only one column shows: the DM list, or what's open. */
   const [showMain, setShowMain] = useState(!!popout);
-  const [friends, setFriends] = useState<Friend[]>([]);
+  const [friends, setFriends] = useState<Friend[]>(boot?.friends ?? []);
   /** What people are playing, from LootDen. */
   const [activities, setActivities] = useState<Record<number, Activity>>({});
   const loadActivities = useCallback(() => void api<Record<number, Activity>>("/api/activities").then(setActivities, () => {}), []);
@@ -152,14 +165,16 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
   const [chores, setChores] = useState<Record<number, ChoresToday>>({});
   const loadChores = useCallback(() => void api<Record<number, ChoresToday>>("/api/chores").then(setChores, () => {}), []);
   const [online, setOnline] = useState<Set<number>>(new Set());
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>(boot?.conversations ?? []);
   const [histories, setHistories] = useState<Record<number, History>>({});
   const [typing, setTyping] = useState<Record<number, Record<number, number>>>({});
   /** Unread messages and pings per conversation; a conversation that's caught up isn't in it. */
-  const [unread, setUnread] = useState<Map<number, { count: number; mentions: number }>>(new Map());
+  const [unread, setUnread] = useState<Map<number, { count: number; mentions: number }>>(
+    () => new Map((boot?.unread ?? []).map((u) => [u.conversationId, { count: u.count, mentions: u.mentions }])),
+  );
   const [dnd, setDnd] = useState<Set<number>>(new Set());
   const [inbox, setInbox] = useState<InboxTab | null>(null);
-  const [rail, setRail] = useState<RailItem[]>([]);
+  const [rail, setRail] = useState<RailItem[]>(boot?.rail ?? []);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!toast) return;
@@ -167,7 +182,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return () => clearTimeout(t);
   }, [toast]);
   const forwarding = useForwarding();
-  const [servers, setServers] = useState<ChatServer[]>([]);
+  const [servers, setServers] = useState<ChatServer[]>(boot?.servers ?? []);
   const [invites, setInvites] = useState<InvitePreview[]>([]);
   /** Automod alerts not looked at yet, per server (owners and admins only get them). */
   const [automodAlerts, setAutomodAlerts] = useState<Record<number, number>>({});
@@ -265,6 +280,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     setOnline(new Set(f.filter((x) => x.online).map((x) => x.user.id)));
     setDnd(new Set(f.filter((x) => x.dnd).map((x) => x.user.id)));
     setConversations(c);
+    loadedRef.current = true;
     void api<RailItem[]>("/api/me/rail").then(setRail, () => {});
     void api<UnreadCount[]>("/api/unread").then(
       (list) => setUnread(new Map(list.map((u) => [u.conversationId, { count: u.count, mentions: u.mentions }]))),
@@ -587,6 +603,19 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     },
     [me.id, refresh, loadActivities, loadChores],
   );
+
+  // Nothing saved from last time (first start on this device): load the lists now rather than
+  // after the gateway connects. The gateway's "ready" loads them again, so nothing is missed.
+  useEffect(() => {
+    if (!boot) void refresh().catch(() => {});
+  }, []);
+
+  // Keep what's on screen for the next start, a moment after it stops changing.
+  useEffect(() => {
+    if (!loadedRef.current) return;
+    const t = setTimeout(() => saveBoot({ me, friends, conversations, servers, server, rail, unread: unreadList(unread) }), 1000);
+    return () => clearTimeout(t);
+  }, [me, friends, conversations, servers, server, rail, unread]);
 
   const sendRef = useRef<(data: object) => void>(() => {});
   // Browser notifications (when they're on): hand the server this browser's subscription again.
