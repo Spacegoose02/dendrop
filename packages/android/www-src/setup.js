@@ -72,28 +72,39 @@
       actions.append(a);
     };
 
+    const builtin = push.builtin && push.mode !== "unifiedpush";
+    const hasNtfy = push.distributors.length > 0;
+    $("push-intro").textContent = builtin
+      ? "Notifications come straight from your Dendrop server, with nothing else to install and no Google in between. " +
+        "A notification only says that something arrived, never what was said or who said it."
+      : "Notifications come through ntfy, a free app that delivers them for any app without Google. " +
+        "A notification only says that something arrived, never what was said or who said it.";
+
     if (!push.enabled) {
-      if (push.distributors.length === 0) {
+      if (!push.builtin && !hasNtfy) {
+        // An app from before built-in notifications can't reach here; kept for safety.
         status.textContent = "Install ntfy first, then come back here.";
         status.classList.add("warn");
         link("Get ntfy (F-Droid)", "https://f-droid.org/packages/io.heckel.ntfy/");
-        link("Get ntfy (Play Store)", "https://play.google.com/store/apps/details?id=io.heckel.ntfy");
         button("I installed it", false, () => void refresh());
-      } else {
-        status.textContent = "Off";
-        button("Turn on notifications", true, enablePush);
+        return;
       }
+      status.textContent = "Off";
+      button("Turn on notifications", true, () => enablePush(push.builtin ? "builtin" : "unifiedpush"));
+      if (push.builtin && hasNtfy) button("Use ntfy instead", false, () => enablePush("unifiedpush"));
       return;
     }
 
     if (!push.notificationsAllowed) {
       status.textContent = "Android is blocking Dendrop's notifications. Allow them in the app's settings.";
       status.classList.add("warn");
+    } else if (builtin) {
+      renderBuiltinStatus(push, status);
     } else if (!push.hasEndpoint) {
       status.textContent = "Waiting for ntfy to connect…";
       startPolling();
     } else if (push.serverStatus === "synced") {
-      status.textContent = "On. This phone gets notifications.";
+      status.textContent = "On, through ntfy. This phone gets notifications.";
       status.classList.add("ok");
     } else if (push.serverStatus === "server-unsupported") {
       status.textContent = "Ready on this phone, but your server doesn't send phone notifications yet. They'll start once it's updated.";
@@ -104,10 +115,40 @@
     } else {
       status.textContent = "Ready on this phone. Sign in to Dendrop to finish.";
     }
+    if (builtin && push.notificationsAllowed && !push.batteryUnrestricted) {
+      button("Allow in the background", true, async () => {
+        await native("allowBackground");
+      });
+    }
     button("Turn off", false, async () => {
       await native("disablePush");
       await refresh();
     });
+    if (builtin && hasNtfy) button("Use ntfy instead", false, () => enablePush("unifiedpush"));
+    if (!builtin && push.builtin) button("Use built-in instead", false, () => enablePush("builtin"));
+  }
+
+  // Built in: the app keeps its own quiet connection to the server.
+  function renderBuiltinStatus(push, status) {
+    if (push.serverStatus === "server-unsupported") {
+      status.textContent = "Your server doesn't send built-in notifications yet. They'll start once it's updated" +
+        (push.distributors.length > 0 ? ", or use ntfy for now." : ".");
+      status.classList.add("warn");
+    } else if (push.serverStatus === "signed-out" || (push.serverStatus === "not-synced" && !push.connected)) {
+      status.textContent = "Ready on this phone. Sign in to Dendrop to finish.";
+      startPolling();
+    } else if (!push.connected) {
+      status.textContent = "On. Connecting to your server…";
+      startPolling();
+    } else if (!push.batteryUnrestricted) {
+      status.textContent =
+        "On, but Android may pause the connection while the phone sleeps, so notifications can arrive late. " +
+        "Allow Dendrop to run in the background to fix that.";
+      status.classList.add("warn");
+    } else {
+      status.textContent = "On. This phone stays connected to your server for notifications.";
+      status.classList.add("ok");
+    }
   }
 
   // iPhones get pushes from Apple: no extra app to install, and calls ring on iOS's own call screen.
@@ -159,8 +200,13 @@
     });
   }
 
-  async function enablePush() {
-    const result = await native("enablePush");
+  async function enablePush(mode) {
+    const result = await native("enablePush", { mode: mode || "builtin" });
+    if (!result.ok && (result.reason === "no-distributor" || result.reason === "no-distributor-chosen")) {
+      $("push-status").textContent = "Pick ntfy as Dendrop's push app to use it, or use the built-in notifications.";
+      $("push-status").className = "status warn";
+      return;
+    }
     if (!result.ok && result.reason === "permission-denied") {
       $("push-status").textContent =
         state.platform === "ios"
@@ -179,7 +225,9 @@
     let left = 15;
     pollTimer = setInterval(async () => {
       await refresh();
-      if (--left <= 0 || (state.push.hasEndpoint && state.push.serverStatus !== "not-synced")) {
+      const p = state.push;
+      const settled = p.builtin && p.mode !== "unifiedpush" ? p.connected || p.serverStatus === "server-unsupported" : p.hasEndpoint && p.serverStatus !== "not-synced";
+      if (--left <= 0 || settled) {
         clearInterval(pollTimer);
         pollTimer = null;
       }
@@ -223,7 +271,7 @@
     const s = {
       serverUrl: null,
       appVersion: "preview",
-      push: { enabled: false, notificationsAllowed: true, distributors: ["io.heckel.ntfy"], hasEndpoint: false, serverStatus: "not-synced" },
+      push: { enabled: false, notificationsAllowed: true, distributors: [], hasEndpoint: false, serverStatus: "not-synced", builtin: true, mode: "builtin", connected: false, batteryUnrestricted: false },
     };
     return async (method, options) => {
       if (method === "getState") return JSON.parse(JSON.stringify(s));
@@ -233,10 +281,11 @@
         return { serverUrl: s.serverUrl };
       }
       if (method === "enablePush") {
-        Object.assign(s.push, { enabled: true, hasEndpoint: true, serverStatus: "server-unsupported" });
+        Object.assign(s.push, { enabled: true, hasEndpoint: true, mode: options.mode, serverStatus: "synced", connected: true });
         return { ok: true };
       }
-      if (method === "disablePush") Object.assign(s.push, { enabled: false, hasEndpoint: false });
+      if (method === "disablePush") Object.assign(s.push, { enabled: false, hasEndpoint: false, connected: false });
+      if (method === "allowBackground") s.push.batteryUnrestricted = true;
       return {};
     };
   }

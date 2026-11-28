@@ -181,7 +181,7 @@ color palettes, and naming. No other app's logos, names, or artwork.
 | Backbone | Screen sharing | 4 | Done in voice channels (browser and PC app; the PC app has its own screen and window picker) |
 | Backbone | Game streaming | 4 | Done: "Game" quality (1080p 60 fps) with the game's sound (tab sound in browsers, PC sound in the Windows app) |
 | Backbone | Voice chat | 1 (DM calls), 4 (channels) | Done: calls in DMs and group chats, and drop-in voice channels in servers (mute, deafen, camera, who's talking, server mute, move and disconnect) |
-| Backbone | Phone notifications | 2 | Done: content-free pushes to the Android app (UnifiedPush) and the iPhone app (APNs) |
+| Backbone | Phone notifications | 2 | Done: content-free pushes to the Android app (built in over its own connection to the server, or UnifiedPush) and the iPhone app (APNs) |
 | Backbone | Speaker settings | 4 | Done (speaker picker where the browser allows, volume, test sound) |
 | Backbone | Microphone settings | 4 | Done (mic picker, mic check with level meter, hear yourself) |
 | Backbone | Friend invites | 1 | Done |

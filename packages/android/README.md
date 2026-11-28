@@ -38,15 +38,34 @@ from your own server, plus the native bits a phone needs: notifications, the inc
 
 ## Notifications, privately
 
-Pushes go through [UnifiedPush](https://unifiedpush.org), not Google's Firebase. You install a
-distributor app, normally [ntfy](https://ntfy.sh) (F-Droid or Play Store), which can use the
-public ntfy.sh server or your own ntfy container next to Dendrop on Unraid.
+Notifications are **built in**: no Google, and no other app to install. When they're on, the app
+keeps one quiet connection open to your own Dendrop server (`push/PushStreamService`), and the
+server writes each wake-up straight down it. Android only allows that while the app shows a
+notification, so there's a silent "Notifications are on" one on its own **Connected to your
+server** channel; tap it to hide that channel, and notifications keep working. The setup page
+also asks once to let Dendrop run in the background (Android's battery optimization), or the
+connection pauses while the phone sleeps and notifications arrive late.
 
-**A push never carries what was said.** The server sends only a wake-up, at most
+- The server sends a keep-alive every 50 seconds, which keeps phone networks from dropping the
+  connection and costs about as much battery as ntfy does. After 150 seconds of silence, or as
+  soon as the phone changes network, the app reconnects (with a growing delay while the server
+  can't be reached). It starts again after the phone restarts and after app updates.
+- Wake-ups that come while the phone is offline wait on the server (one per kind, a call for 45
+  seconds, a message for a day) and arrive when it reconnects.
+- Signed out, or a server from before built-in notifications: the app looks again every half
+  hour, and at once when it's opened or someone signs in.
+
+**ntfy is still an option.** If a [UnifiedPush](https://unifiedpush.org) app such as
+[ntfy](https://ntfy.sh) is installed, the setup page offers **Use ntfy instead** (and **Use
+built-in instead** to switch back). Phones that turned notifications on through ntfy before this
+keep using it until someone switches.
+
+**A push never carries what was said.** Either way, the server sends only a wake-up, at most
 `{"type":"message"}`, `{"type":"mention"}` or `{"type":"call"}`, and the app shows "Dendrop: You
-have a new message", "Someone mentioned you" or "Incoming call". No text, no sender name, no conversation. Pushes are also encrypted with Web Push
-keys (RFC 8291) when the server supports it, so ntfy only ever sees ciphertext anyway. The message
-notification is skipped while the app is open, and cleared when it's opened.
+have a new message", "Someone mentioned you" or "Incoming call". No text, no sender name, no
+conversation. Through ntfy, pushes are also encrypted with Web Push keys (RFC 8291), so ntfy only
+ever sees ciphertext. The message notification is skipped while the app is open, and cleared
+when it's opened.
 
 Channels: **Messages**, **Calls** (rings like a phone call, with Answer and Decline, and opens the
 full-screen call screen), **Call in progress** (quiet; keeps a call going with the screen off, with
@@ -68,6 +87,11 @@ The server side is in `packages/server` (PR #10). The app talks to:
 | `GET /api/push/config` | none, public | Optional. `{"vapidPublicKey": "<base64url P-256 key>"}` if the server signs pushes with VAPID. A 404 is fine. |
 | `POST /api/push/subscriptions` | `{"endpoint": "https://ntfy.sh/up…", "keys": {"p256dh": "…", "auth": "…"}, "provider": "unifiedpush", "deviceName": "Google Pixel 8"}` | Sent with the session cookie. Save or update the subscription for the signed-in user (keyed by `endpoint`). Return 2xx. 401 when signed out. |
 | `DELETE /api/push/subscriptions` | `{"endpoint": "…"}` | Sent with the session cookie when notifications are turned off. |
+| `GET /api/push/stream?device=<id>` | none | Built in. A Server-Sent Events stream with the session cookie; each event is `data: {"type":"…"}`, with a `: ping` comment every 50 seconds. 404 when the phone isn't subscribed as this person (it subscribes again), 401 when signed out. |
+
+Built in, the endpoint the app subscribes is `dendrop://stream/<device id>` (a random id per
+install) with `"provider": "builtin"` and no keys, and `GET /api/push/config` says
+`"stream": true`. A server from before then answers 400, and the setup page says it needs an update.
 
 To notify, the server POSTs to the endpoint: a Web Push message (RFC 8291 `aes128gcm`, using the
 keys above) whose plaintext is `{"type":"message"}` or `{"type":"call"}`. Encryption is
@@ -129,7 +153,10 @@ android/                the Android Studio project
     MainActivity.java       loads the saved server, keeps sign-in redirects in the app, back button
     ServerSettings.java     the saved server address
     DendropPlugin.java      the setup page's native calls (server check, notifications)
-    push/DendropPushService.java  receives UnifiedPush messages
+    push/PushStreamService.java   built-in notifications: the connection to the server
+    push/BootReceiver.java        starts it again after a restart or an app update
+    push/Wakeups.java             what a wake-up does, however it arrived
+    push/DendropPushService.java  receives UnifiedPush messages (ntfy)
     push/PushRegistrar.java       tells the server where to push
     push/Notifier.java            the content-free notifications and their channels
 ```

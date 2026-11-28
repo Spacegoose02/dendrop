@@ -29,6 +29,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import io.github.spacegoose02.dendrop.push.PushRegistrar;
+import io.github.spacegoose02.dendrop.push.PushStreamService;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -148,6 +149,10 @@ public class DendropPlugin extends Plugin {
         push.put("distributors", new JSArray(UnifiedPush.getDistributors(ctx)));
         push.put("hasEndpoint", PushRegistrar.getEndpoint(ctx) != null);
         push.put("serverStatus", PushRegistrar.getStatus(ctx));
+        push.put("mode", PushRegistrar.getMode(ctx));
+        push.put("builtin", true);
+        push.put("connected", PushStreamService.isConnected());
+        push.put("batteryUnrestricted", PushStreamService.isBatteryUnrestricted(ctx));
         JSObject result = new JSObject();
         result.put("serverUrl", ServerSettings.getServerUrl(ctx));
         result.put("appVersion", BuildConfig.VERSION_NAME);
@@ -174,7 +179,10 @@ public class DendropPlugin extends Plugin {
             }
             boolean changed = !url.equals(ServerSettings.getServerUrl(getContext()));
             ServerSettings.setServerUrl(getContext(), url);
-            if (changed) PushRegistrar.sync(getContext());
+            if (changed) {
+                PushRegistrar.sync(getContext());
+                PushStreamService.reconnect();
+            }
             JSObject result = new JSObject();
             result.put("serverUrl", url);
             call.resolve(result);
@@ -189,7 +197,10 @@ public class DendropPlugin extends Plugin {
         activity.runOnUiThread(() -> MainActivity.restart(activity));
     }
 
-    /** Asks for notification permission, picks a UnifiedPush distributor and registers with it. */
+    /**
+     * Asks for notification permission and turns notifications on: {mode: "builtin"} (the default)
+     * keeps the app's own connection to the server, {mode: "unifiedpush"} uses a push app such as ntfy.
+     */
     @PluginMethod
     public void enablePush(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33 && getPermissionState(NOTIFICATIONS) != PermissionState.GRANTED) {
@@ -212,6 +223,48 @@ public class DendropPlugin extends Plugin {
     }
 
     private void registerPush(PluginCall call) {
+        if (PushRegistrar.MODE_UNIFIEDPUSH.equals(call.getString("mode"))) {
+            registerUnifiedPush(call);
+        } else {
+            registerBuiltin(call);
+        }
+    }
+
+    /** The app's own connection: nothing else to install. */
+    private void registerBuiltin(PluginCall call) {
+        Context ctx = getContext();
+        if (PushRegistrar.MODE_UNIFIEDPUSH.equals(PushRegistrar.getMode(ctx)) && PushRegistrar.isEnabled(ctx)) {
+            UnifiedPush.unregister(ctx, "default");
+            PushRegistrar.clearEndpoint(ctx);
+        }
+        PushRegistrar.setMode(ctx, PushRegistrar.MODE_BUILTIN);
+        PushRegistrar.setEnabled(ctx, true);
+        PushRegistrar.useBuiltinEndpoint(ctx);
+        PushStreamService.start(ctx);
+        JSObject result = new JSObject();
+        result.put("ok", true);
+        call.resolve(result);
+    }
+
+    /** Lets the connection keep running while the phone sleeps: Android asks once, with Allow. */
+    @PluginMethod
+    public void allowBackground(PluginCall call) {
+        Activity activity = getActivity();
+        try {
+            activity.startActivity(PushStreamService.batteryIntent(activity));
+        } catch (RuntimeException e) {
+            // Some phones hide the one-tap question; open the list instead.
+            try {
+                activity.startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (RuntimeException ignored) {
+                call.reject("Couldn't open Android's battery settings");
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    private void registerUnifiedPush(PluginCall call) {
         Activity activity = getActivity();
         List<String> distributors = UnifiedPush.getDistributors(activity);
         if (distributors.isEmpty()) {
@@ -233,6 +286,10 @@ public class DendropPlugin extends Plugin {
             io.execute(() -> {
                 String server = ServerSettings.getServerUrl(activity);
                 String vapid = server == null ? null : PushRegistrar.fetchVapidKey(server);
+                boolean wasBuiltin = PushRegistrar.MODE_BUILTIN.equals(PushRegistrar.getMode(activity)) && PushRegistrar.isEnabled(activity);
+                PushStreamService.stop(activity);
+                if (wasBuiltin) PushRegistrar.clearEndpoint(activity);
+                PushRegistrar.setMode(activity, PushRegistrar.MODE_UNIFIEDPUSH);
                 PushRegistrar.setEnabled(activity, true);
                 UnifiedPush.register(activity, "default", "Dendrop notifications", vapid);
                 JSObject result = new JSObject();
@@ -243,11 +300,12 @@ public class DendropPlugin extends Plugin {
         });
     }
 
-    /** Turns notifications off: unregisters from the distributor and the server. */
+    /** Turns notifications off: closes the connection, unregisters from the distributor and the server. */
     @PluginMethod
     public void disablePush(PluginCall call) {
         PushRegistrar.setEnabled(getContext(), false);
-        UnifiedPush.unregister(getContext(), "default");
+        PushStreamService.stop(getContext());
+        if (PushRegistrar.MODE_UNIFIEDPUSH.equals(PushRegistrar.getMode(getContext()))) UnifiedPush.unregister(getContext(), "default");
         PushRegistrar.clearEndpoint(getContext());
         call.resolve();
     }

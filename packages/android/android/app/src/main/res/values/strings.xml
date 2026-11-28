@@ -26,6 +26,10 @@
     <string name="channel_ongoing_call_description">Shown while you\'re in a call, so it keeps going with the screen off.</string>
     <string name="notify_ongoing_title">Dendrop call</string>
     <string name="notify_ongoing_text">Call in progress. Tap to return to it.</string>
+    <string name="channel_connection">Connected to your server</string>
+    <string name="channel_connection_description">Android needs this while Dendrop stays connected to your server for notifications. You can hide it here; notifications keep working.</string>
+    <string name="notify_connection_title">Notifications are on</string>
+    <string name="notify_connection_text">Dendrop stays connected to your server so messages and calls arrive. Tap to hide this.</string>
     <string name="channel_bubbles">Chat bubbles</string>
     <string name="channel_bubbles_description">Chats you popped out into a bubble. Only shows what you opened yourself.</string>
     <string name="bubble_text">Tap to open this chat</string>
