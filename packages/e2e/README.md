@@ -8,6 +8,7 @@ the way people use it. Each test makes its own accounts, so they run in parallel
 | `tests/sign-in.spec.ts` | Making an account, signing out and back in, a wrong password, a taken username |
 | `tests/dm.spec.ts` | Friend requests, a DM arriving live both ways, history after a reload |
 | `tests/encrypted-dm.spec.ts` | Encrypted DMs read on both sides, only ciphertext from the server's API, unlocking on a new device, a wrong passphrase |
+| `tests/kept-messages.spec.ts` | Messages kept on the device: sealed on disk, opening without the server (plain and encrypted chats), off by default in a browser, deleted on sign-out |
 | `tests/calls.spec.ts` | An encrypted voice call ringing, being answered, connecting with both people and hanging up |
 
 ## Running them

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AuthInfo, Me } from "@dendrop/shared";
 import { ApiError, getAuthInfo, getMe } from "./api.ts";
 import { clearBoot, loadBoot } from "./boot.ts";
+import { clearMessages } from "./messageStore.ts";
 import { Login } from "./Login.tsx";
 import { Shell } from "./Shell.tsx";
 
@@ -32,6 +33,7 @@ export function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         clearBoot();
+        void clearMessages();
         try {
           setState({ kind: "signedOut", info: await getAuthInfo() });
         } catch (e) {
@@ -49,6 +51,7 @@ export function App() {
 
   const signedOut = () => {
     clearBoot();
+    void clearMessages();
     setState({ kind: "loading" });
     void load(false);
   };

@@ -16,6 +16,7 @@
 import type { Attachment, Conversation, E2eeSetup, KeyBackup, Message, PublicUser, WrappedKey } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { INSECURE_ENCRYPTION, isSecure } from "./secure.ts";
+import { keepKeys, keptKeys } from "./messageStore.ts";
 
 const PBKDF2_ROUNDS = 600_000;
 const enc = new TextEncoder();
@@ -218,9 +219,12 @@ class KeyRing {
   identity: Identity | null = null;
   private keys = new Map<number, Map<number, ConversationKey>>();
   private loading = new Map<number, Promise<void>>();
+  /** The wrapped keys last fetched per chat, so they can be kept once keeping is turned on. */
+  private wrapped = new Map<number, WrappedKey[]>();
 
   clear() {
     this.keys.clear();
+    this.wrapped.clear();
     this.loading.clear();
   }
 
@@ -230,7 +234,19 @@ class KeyRing {
       p = (async () => {
         const me = this.identity;
         if (!me) return;
-        const wrapped = await api<WrappedKey[]>(`/api/conversations/${cid}/keys`);
+        // Offline, the copies this device kept (see messageStore.ts) open kept messages.
+        const wrapped = await api<WrappedKey[]>(`/api/conversations/${cid}/keys`).then(
+          (w) => {
+            this.wrapped.set(cid, w);
+            void keepKeys(cid, w);
+            return w;
+          },
+          async (err: unknown) => {
+            const kept = await keptKeys(cid);
+            if (!kept) throw err;
+            return kept;
+          },
+        );
         const found = this.keys.get(cid) ?? new Map<number, ConversationKey>();
         for (const w of wrapped) {
           if (found.has(w.version)) continue;
@@ -245,6 +261,12 @@ class KeyRing {
       this.loading.set(cid, p);
     }
     return p;
+  }
+
+  /** Keeps this chat's keys on the device too, if they were fetched before keeping was on. */
+  keepKnown(cid: number): void {
+    const w = this.wrapped.get(cid);
+    if (w) void keepKeys(cid, w);
   }
 
   async key(cid: number, version: number): Promise<CryptoKey | undefined> {

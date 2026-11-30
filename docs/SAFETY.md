@@ -58,6 +58,20 @@ Settings → Your data → **Download my data** saves one JSON file with your ac
 blocks, servers, conversations, the messages you wrote, your files' names and your reactions.
 Messages from end-to-end encrypted chats are in the file as the server has them: encrypted.
 
+## Messages on this device
+
+Settings → Your data → **Keep messages on this device** keeps the newest 300 messages of each
+chat on that phone or computer, so chats open at once and can be read with no connection to
+your server. It's on by default in the PC, Android and iPhone apps, and off in a browser, which
+is often a shared computer.
+
+- Messages are kept as the server sent them, so encrypted chats stay encrypted, together with
+  the chat's conversation keys (which only your unlocked passphrase key opens).
+- Every kept message is sealed again with a key made on that device that can't be copied out
+  of it, so the files on disk hold no readable text.
+- Signing out, or turning the switch off, deletes everything kept. Another account signing in
+  on the same device starts empty.
+
 ## Deleting your account
 
 Settings → Your data → **Delete my account**, confirmed with your password (or your username,
