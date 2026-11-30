@@ -13,10 +13,11 @@
  * - Messages and files are AES-GCM with a fresh IV. The additional data ties a message to its
  *   conversation and author, so the server can't move or reattribute it without it failing.
  */
-import type { Attachment, Conversation, E2eeSetup, KeyBackup, Message, PublicUser, WrappedKey } from "@dendrop/shared";
+import type { Attachment, Conversation, DeviceLink, E2eeSetup, KeyBackup, Message, PublicUser, SealedAccountKey, WrappedKey } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { INSECURE_ENCRYPTION, isSecure } from "./secure.ts";
 import { keepKeys, keptKeys } from "./messageStore.ts";
+import { fingerprint, linkCode, linkQr, parseLinkCode } from "./linkCode.ts";
 
 const PBKDF2_ROUNDS = 600_000;
 const enc = new TextEncoder();
@@ -44,6 +45,12 @@ const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
 interface StoredIdentity {
   publicKey: string;
   privateKey: CryptoKey;
+  /**
+   * The private key once more, sealed with an AES key that can't leave this device, so this
+   * device can hand it to a new one of yours by QR code. Devices unlocked before this existed
+   * don't have it until they're unlocked again.
+   */
+  transfer?: { key: CryptoKey; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 }
 
 function idb<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -82,7 +89,7 @@ export async function loadIdentity(userId: number, serverPublicKey: string | nul
       await forgetIdentity(userId);
       return null;
     }
-    return { userId, ...stored };
+    return { userId, publicKey: stored.publicKey, privateKey: stored.privateKey };
   } catch {
     return null;
   }
@@ -95,8 +102,119 @@ export async function forgetIdentity(userId: number): Promise<void> {
 async function keep(userId: number, publicKey: string, pkcs8: ArrayBuffer): Promise<Identity> {
   // Re-imported so it can't be exported from this device again.
   const privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, ECDH, false, ["deriveBits"]);
-  await idb("readwrite", (s) => s.put({ publicKey, privateKey } satisfies StoredIdentity, `user:${userId}`));
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = random(12);
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(`dendrop:transfer:${userId}`) }, key, pkcs8);
+  await idb("readwrite", (s) => s.put({ publicKey, privateKey, transfer: { key, iv, data } } satisfies StoredIdentity, `user:${userId}`));
   return { userId, publicKey, privateKey };
+}
+
+// ---- Adding a device by QR code -----------------------------------------------------
+// The code itself (fingerprint, linkCode, parseLinkCode) is in linkCode.ts.
+
+/** The key that seals the account key between two devices: ECDH, then HKDF bound to the request. */
+async function linkKey(priv: CryptoKey, pub: string, id: string): Promise<CryptoKey> {
+  const peer = await crypto.subtle.importKey("raw", unb64(pub), ECDH, false, []);
+  const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: peer }, priv, 256);
+  const hk = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: enc.encode(`dendrop:link:v1:${id}`) }, hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+/** The raw public key (base64url) of a P-256 private key in PKCS#8. */
+async function publicKeyOf(pkcs8: ArrayBuffer): Promise<string> {
+  const k = await crypto.subtle.importKey("pkcs8", pkcs8, ECDH, true, ["deriveBits"]);
+  const jwk = await crypto.subtle.exportKey("jwk", k);
+  const x = unb64(jwk.x!), y = unb64(jwk.y!);
+  const raw = new Uint8Array(65);
+  raw[0] = 4;
+  raw.set(x, 1);
+  raw.set(y, 33);
+  return b64(raw);
+}
+
+/** Whether this device can add others: it holds a sealed copy of the key (it was unlocked or set up since this existed). */
+export async function canAddDevices(userId: number): Promise<boolean> {
+  try {
+    const stored = await idb<StoredIdentity | undefined>("readonly", (s) => s.get(`user:${userId}`));
+    return !!stored?.transfer;
+  } catch {
+    return false;
+  }
+}
+
+export interface PendingLink {
+  /** What the QR code holds. */
+  qr: string;
+  /** The same, to type: "4K7Q-M2XR-9PDA". */
+  code: string;
+  expiresAt: string;
+  /** Waits until one of your devices answers, then keeps the key here. Stops when `signal` aborts. */
+  wait(signal: AbortSignal): Promise<Identity>;
+}
+
+/** On a new device: asks to be added by one of yours that's already unlocked. */
+export async function requestLink(userId: number): Promise<PendingLink> {
+  requireSecure();
+  const pair = (await crypto.subtle.generateKey(ECDH, false, ["deriveBits"])) as CryptoKeyPair;
+  const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const link = await api<DeviceLink>("/api/e2ee/links", { body: { publicKey } });
+  const fp = await fingerprint(publicKey);
+  const code = linkCode(link.id, fp);
+  return {
+    qr: linkQr(link.id, fp),
+    code,
+    expiresAt: link.expiresAt,
+    async wait(signal) {
+      for (;;) {
+        if (signal.aborted) throw new Error("Stopped");
+        const now = await api<DeviceLink>(`/api/e2ee/links/${link.id}`);
+        if (now.sealed) {
+          const sealed: SealedAccountKey = now.sealed;
+          const key = await linkKey(pair.privateKey, sealed.epk, link.id);
+          let pkcs8: ArrayBuffer;
+          try {
+            pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(sealed.iv), additionalData: enc.encode(`dendrop:link:${link.id}`) }, key, unb64(sealed.ciphertext));
+          } catch {
+            throw new Error("The key that came back doesn't open. Try again.");
+          }
+          // It must be the account's key the server lists, or it's no use (and not to be trusted).
+          const setup = await api<E2eeSetup>("/api/e2ee");
+          const pub = await publicKeyOf(pkcs8);
+          if (!setup.publicKey || pub !== setup.publicKey) throw new Error("The key that came back isn't your account's key. Nothing was saved.");
+          void api(`/api/e2ee/links/${link.id}`, { method: "DELETE" }).catch(() => {});
+          keyring.clear();
+          return keep(userId, pub, pkcs8);
+        }
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 2000);
+          signal.addEventListener("abort", () => {
+            clearTimeout(t);
+            resolve();
+          }, { once: true });
+        });
+      }
+    },
+  };
+}
+
+/** On a device that's unlocked: answers a new device's code by sealing the account key to it. */
+export async function approveLink(userId: number, input: string): Promise<void> {
+  requireSecure();
+  const parsed = parseLinkCode(input);
+  if (!parsed) throw new Error("That code isn't right. It has 12 letters and numbers, like 4K7Q-M2XR-9PDA.");
+  const stored = await idb<StoredIdentity | undefined>("readonly", (s) => s.get(`user:${userId}`));
+  if (!stored?.transfer) throw new Error("Unlock encryption on this device with your passphrase once more, then it can add devices.");
+  const link = await api<DeviceLink>(`/api/e2ee/links/${parsed.id}`);
+  // The code came from the new device's own screen: a key the server swapped in won't match it.
+  if ((await fingerprint(link.publicKey)) !== parsed.fp) throw new Error("That code doesn't match the device asking. Nothing was sent.");
+  const t = stored.transfer;
+  const pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: t.iv, additionalData: enc.encode(`dendrop:transfer:${userId}`) }, t.key, t.data);
+  const eph = (await crypto.subtle.generateKey(ECDH, true, ["deriveBits"])) as CryptoKeyPair;
+  const key = await linkKey(eph.privateKey, link.publicKey, link.id);
+  const iv = random(12);
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(`dendrop:link:${link.id}`) }, key, pkcs8);
+  const sealed: SealedAccountKey = { epk: b64(await crypto.subtle.exportKey("raw", eph.publicKey)), iv: b64(iv), ciphertext: b64(ciphertext) };
+  await api(`/api/e2ee/links/${link.id}/approve`, { body: { sealed } });
 }
 
 // ---- The passphrase backup ------------------------------------------------------

@@ -193,6 +193,26 @@ export interface WrappedKey {
 }
 
 /** GET /api/e2ee: your own encryption setup. */
+/**
+ * Adding a device by QR code: the new device's request. `sealed` is filled in once a device
+ * that's already unlocked answers it (docs/ENCRYPTION.md).
+ */
+export interface DeviceLink {
+  /** Four letters; with the key's fingerprint it makes the code the new device shows. */
+  id: string;
+  /** The new device's one-time P-256 public key, base64url (raw, uncompressed). */
+  publicKey: string;
+  sealed: SealedAccountKey | null;
+  expiresAt: string;
+}
+
+/** The account's private key, sealed to a new device's one-time key: ECDH with `epk`, HKDF-SHA256, AES-256-GCM. base64url. */
+export interface SealedAccountKey {
+  epk: string;
+  iv: string;
+  ciphertext: string;
+}
+
 export interface E2eeSetup {
   publicKey: string | null;
   /** Your private key, encrypted with a key made from your chat passphrase (the server can't open it). */

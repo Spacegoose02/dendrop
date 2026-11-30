@@ -621,6 +621,7 @@ function EncryptionSection({ me, keyState, onEncryption }: { me: Me; keyState: K
             </p>
           )}
           <div className="account-save">
+            <button onClick={() => onEncryption("add")}>Add a device</button>
             <button onClick={() => onEncryption("change")}>Change passphrase</button>
             <button className="ghost danger" onClick={() => onEncryption("reset")}>
               Reset keys

@@ -18,7 +18,24 @@ the server so others can encrypt to you. The private key is:
 - stored on the server encrypted with your **chat passphrase** (PBKDF2-SHA256, 600,000 rounds,
   then AES-256-GCM). The server never sees the passphrase, so it can't open it.
 
-On a new phone or PC you type the passphrase once and that device has your key.
+On a new phone or PC you type the passphrase once and that device has your key, or you add
+it from a device that's already unlocked (below).
+
+**Adding a device by QR code.** On the new device, pick **Use another device** where it asks
+for your passphrase. It makes a one-time P-256 key pair and shows a QR code and a 12-letter
+code like `4K7Q-M2XR-9PDA`: 4 letters name the request on the server, and 8 are a fingerprint
+(SHA-256) of the one-time public key. On a device that's unlocked, **Settings, Encryption, Add
+a device** scans the QR code or takes the typed code. It fetches the request, checks the
+one-time key against the fingerprint (so the server can't swap in its own key), and seals your
+account key to it: an ephemeral ECDH key, HKDF-SHA256 bound to the request, AES-256-GCM. The
+new device opens it, checks it's the public key the server lists for your account, and keeps
+it like a passphrase unlock does. The server only relays the sealed copy. Requests last 10
+minutes, are answered once, are only visible to your own signed-in sessions (5 open at most),
+and are dropped when you reset.
+
+So a device can do this, it keeps a second copy of the account key on the device, sealed with
+its own non-extractable AES key. A device unlocked before this existed asks you to unlock it
+with the passphrase once more before it can add others.
 
 **Conversation keys.** Once everyone in a conversation has turned encryption on, the next
 person to send makes a random AES-256 key and wraps a copy for each member (ECIES: an ephemeral
@@ -68,6 +85,10 @@ conversation makes a new key version that includes your new key, and the older v
 readable for everyone else.
 
 ## What it doesn't cover yet
+
+- **One key for the whole account.** Every device shares the account key, so there's no
+  per-device list to check or revoke one device. This is the first step of the move to MLS
+  (a key per device), which will add that.
 
 - **Forward secrecy.** A conversation key is used until someone resets. Someone who gets your
   private key *and* the server's database could read past messages. A ratchet (Signal-style or

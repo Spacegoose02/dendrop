@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import type { Me } from "@dendrop/shared";
 import { changePassphrase, createIdentity, unlockIdentity, type Identity } from "./e2ee.ts";
+import { AddDevice, LinkRequest } from "./DeviceLink.tsx";
 import { Modal } from "./Modal.tsx";
 import { HTTPS_GUIDE, isSecure } from "./secure.ts";
 
-export type EncryptionMode = "setup" | "unlock" | "reset" | "change";
+export type EncryptionMode = "setup" | "unlock" | "reset" | "change" | "link" | "add";
 
 const MIN = 8;
 
@@ -13,6 +14,8 @@ const TITLES: Record<EncryptionMode, string> = {
   unlock: "Unlock your messages",
   reset: "Reset encryption",
   change: "Change chat passphrase",
+  link: "Unlock with another device",
+  add: "Add a device",
 };
 
 /** Setting up, unlocking on a new device, resetting, or changing the chat passphrase. */
@@ -61,6 +64,22 @@ export function EncryptionDialog({
   // On plain http:// the browser has no WebCrypto, so explain that instead of failing on submit.
   if (!isSecure()) return <NeedsHttps onClose={onClose} />;
 
+  if (mode === "link") {
+    return (
+      <Modal title={TITLES.link} onClose={onClose}>
+        <LinkRequest me={me} onDone={onDone} onBack={() => setMode("unlock")} />
+      </Modal>
+    );
+  }
+
+  if (mode === "add") {
+    return (
+      <Modal title={TITLES.add} onClose={onClose}>
+        <AddDevice me={me} onClose={onClose} />
+      </Modal>
+    );
+  }
+
   if (changed) {
     return (
       <Modal title={TITLES.change} onClose={onClose}>
@@ -81,7 +100,7 @@ export function EncryptionDialog({
             passphrase: you'll type it once on each phone or PC you use.
           </p>
         )}
-        {mode === "unlock" && <p>Type your chat passphrase to read your encrypted messages on this device. You only need to do this once here.</p>}
+        {mode === "unlock" && <p>Type your chat passphrase to read your encrypted messages on this device, or use a phone or PC where they're already unlocked. You only need to do this once here.</p>}
         {mode === "reset" && (
           <p className="warning">
             Resetting makes new keys. Messages encrypted before now can't be read on this account any more, on any device. New messages will
@@ -118,6 +137,11 @@ export function EncryptionDialog({
           {busy ? "Working…" : mode === "setup" ? "Turn on encryption" : mode === "unlock" ? "Unlock" : mode === "reset" ? "Reset and make new keys" : "Change passphrase"}
         </button>
         <div className="encryption-links">
+          {mode === "unlock" && (
+            <button type="button" className="link" onClick={() => setMode("link")}>
+              Use another device
+            </button>
+          )}
           {mode === "unlock" && (
             <button type="button" className="link" onClick={() => setMode("reset")}>
               Forgot it?
