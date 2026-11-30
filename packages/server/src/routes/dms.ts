@@ -7,6 +7,7 @@ import { INLINE_IMAGE_TYPES, isUsername, LIMITS, type E2eeSetup, type KeyBackup 
 import { requireUser, type Context } from "../app.js";
 import { CallService } from "../calls.js";
 import { ConversationRepo, type NewAttachment, type SendOptions } from "../conversations.js";
+import { DeviceLinkRepo } from "../e2ee-links.js";
 import { HttpError } from "../errors.js";
 import { now } from "../db.js";
 import { livekitUrl } from "../livekit.js";
@@ -509,8 +510,35 @@ export function dmRoutes(app: FastifyInstance, ctx: Context): void {
     const changed = me.publicKey !== null && me.publicKey !== publicKey;
     if (changed && reset !== true) throw new HttpError(409, "You already have encryption keys; resetting them needs reset: true");
     const user = users.setKeys(me.id, publicKey, JSON.stringify(b));
-    if (me.publicKey !== publicKey) for (const c of convos.list(me.id)) pushConversation(c.id);
+    if (me.publicKey !== publicKey) {
+      links.removeAll(me.id);
+      for (const c of convos.list(me.id)) pushConversation(c.id);
+    }
     return { publicKey: user.publicKey, backup: b };
+  });
+
+  // ---- Adding a device by QR code ----------------------------------------------------
+  const links = new DeviceLinkRepo(db);
+
+  /** A new device asks to be added: { publicKey } (one-time), answered with the id for its code. */
+  app.post<{ Body: { publicKey?: unknown } }>("/api/e2ee/links", async (req) => {
+    const me = requireUser(req);
+    if (!me.publicKey) throw new HttpError(409, "Turn on encryption on one of your devices first");
+    return links.create(me.id, req.body?.publicKey);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/e2ee/links/:id", async (req) => links.get(requireUser(req).id, req.params.id));
+
+  /** A device that's unlocked answers: { sealed } is the account key, sealed to the new device. */
+  app.post<{ Params: { id: string }; Body: { sealed?: unknown } }>("/api/e2ee/links/:id/approve", async (req) => {
+    const me = requireUser(req);
+    if (!me.publicKey) throw new HttpError(409, "Encryption isn't set up for this account");
+    return links.approve(me.id, req.params.id, req.body?.sealed);
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/e2ee/links/:id", async (req) => {
+    links.remove(requireUser(req).id, req.params.id);
+    return { ok: true };
   });
 
   /** Your copies of a conversation's keys, one per version you can read. */

@@ -991,6 +991,20 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE messages ADD COLUMN expires_at TEXT;
   CREATE INDEX messages_expiring ON messages(expires_at) WHERE expires_at IS NOT NULL AND deleted_at IS NULL;
   `,
+  `
+  -- Adding a device by QR code: the new device posts a one-time public key, a device that's
+  -- already unlocked seals the account key to it, and the new device collects it. The server
+  -- only ever holds the sealed copy, for at most 10 minutes.
+  CREATE TABLE e2ee_links (
+    id TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL,
+    sealed TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  );
+  `,
 ];
 
 export function now(): string {

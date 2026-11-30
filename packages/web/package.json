@@ -11,7 +11,9 @@
   "dependencies": {
     "@sapphi-red/web-noise-suppressor": "^0.4.1",
     "@simplewebauthn/browser": "^13.3.0",
+    "jsqr": "^1.4.0",
     "livekit-client": "^2.23.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
