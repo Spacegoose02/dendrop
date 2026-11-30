@@ -836,6 +836,20 @@ select {
   flex: none;
   margin: 0;
 }
+/* "It asks to read messages": the server's own say, under a bot in the Bots tab. */
+.bot-row label.bot-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 40px;
+  font-size: 0.85em;
+  color: var(--dd-text-muted);
+}
+.bot-row label.bot-ask input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
 .bot-settings .row-actions {
   display: flex;
   gap: 8px;

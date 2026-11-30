@@ -116,8 +116,9 @@ export function cleanButtons(v: unknown): MessageButton[] | null | undefined {
  * the way they'd add a member, and kick it the same way.
  *
  * Bots never get into DMs, group chats or calls (they can't be friends), so nothing end-to-end
- * encrypted ever reaches one. A bot only gets the text of other people's messages when its owner
- * turns on "reads messages"; otherwise it hears only clicks on its own buttons.
+ * encrypted ever reaches one. A bot only gets the text of other people's messages in a server when
+ * its owner turns on "reads messages" (it asks) and that server's owner or admins allow it there;
+ * otherwise it hears only clicks on its own buttons.
  *
  * Events go to the bot's gateway connection (/api/bot/v1/gateway) and, when it has one, are
  * POSTed to its events address, signed with its signing secret.
@@ -242,12 +243,12 @@ export class BotService {
     return rows.map((r) => this.view(r, false));
   }
 
-  /** The bots in a server. */
+  /** The bots in a server, each with whether this server lets it read messages. */
   inServer(serverId: number, viewer: UserRecord): Bot[] {
     const rows = this.db
-      .prepare("SELECT b.* FROM bots b JOIN server_members m ON m.user_id = b.user_id WHERE m.server_id = ? ORDER BY m.joined_at")
-      .all(serverId) as unknown as BotRow[];
-    return rows.map((r) => this.view(r, r.owner_id === viewer.id || viewer.isSuperAdmin));
+      .prepare("SELECT b.*, m.bot_reads FROM bots b JOIN server_members m ON m.user_id = b.user_id WHERE m.server_id = ? ORDER BY m.joined_at")
+      .all(serverId) as unknown as (BotRow & { bot_reads: number })[];
+    return rows.map((r) => ({ ...this.view(r, r.owner_id === viewer.id || viewer.isSuperAdmin), readsHere: !!r.bot_reads }));
   }
 
   create(owner: UserRecord, input: { username?: unknown; displayName?: unknown; description?: unknown }): NewBotToken {
@@ -305,11 +306,31 @@ export class BotService {
     return serverIds;
   }
 
-  /** Adds a bot to a server. The caller checks `user` is its owner or an admin. */
-  addToServer(user: UserRecord, serverId: number, botId: number): void {
+  /**
+   * Adds a bot to a server. The caller checks `user` is its owner or an admin. `readsMessages` is
+   * whether this server lets it read messages; left out, it's allowed when the bot asks for it.
+   */
+  addToServer(user: UserRecord, serverId: number, botId: number, readsMessages?: boolean): void {
     const r = this.must(botId);
     if (r.owner_id !== user.id && !r.is_public && !user.isSuperAdmin) throw new HttpError(404, "No such bot");
+    if (readsMessages !== undefined && typeof readsMessages !== "boolean") throw new HttpError(400, "readsMessages is true or false");
     this.servers.addMember(serverId, botId);
+    this.setAccess(serverId, botId, { readsMessages: readsMessages ?? !!r.reads_messages });
+  }
+
+  /** What a server lets a bot in it do. The caller checks `user` may manage the server's bots. */
+  setAccess(serverId: number, botId: number, access: { readsMessages?: unknown }): void {
+    this.must(botId);
+    if (!this.servers.role(serverId, botId)) throw new HttpError(404, "That bot isn't in this server");
+    if (access.readsMessages === undefined) return;
+    if (typeof access.readsMessages !== "boolean") throw new HttpError(400, "readsMessages is true or false");
+    this.db.prepare("UPDATE server_members SET bot_reads = ? WHERE server_id = ? AND user_id = ?").run(access.readsMessages ? 1 : 0, serverId, botId);
+  }
+
+  /** Whether a bot gets other people's messages in a conversation: it asks, and that channel's server allows it. */
+  private readsIn(botId: number, conversationId: number): boolean {
+    const channel = this.servers.channelOrThreadChannel(conversationId);
+    return !!channel && this.servers.botReads(channel.serverId, botId);
   }
 
   private issue(botId: number): string {
@@ -337,7 +358,7 @@ export class BotService {
   private wants(botId: number, event: ServerEvent): boolean {
     if (!BOT_EVENTS.has(event.type)) return false;
     if (event.type === "message.created" || event.type === "message.updated") {
-      return event.message.authorId === botId || !!this.row(botId)?.reads_messages;
+      return event.message.authorId === botId || this.readsIn(botId, event.message.conversationId);
     }
     return true;
   }
@@ -419,6 +440,7 @@ export class BotService {
   messages(bot: UserRecord, channelId: number, before?: number, limit?: number): Array<Message & { author: { id: number; username: string; displayName: string } | null }> {
     const c = this.channel(bot, channelId);
     if (!this.row(bot.id)?.reads_messages) throw new HttpError(403, "This bot doesn't read messages; its owner can turn that on");
+    if (!this.servers.botReads(c.serverId, bot.id)) throw new HttpError(403, "This server doesn't let the bot read messages; its owner or admins can allow it in Server settings, Bots");
     // Who wrote each one, so a bot can show the history without looking people up.
     return this.convos.messages(c.conversationId, before, limit).map((m) => {
       const u = this.users.byId(m.authorId);

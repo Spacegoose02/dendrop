@@ -832,6 +832,14 @@ export interface ChatServer extends ChatServerSummary {
   welcome: ServerWelcome;
   /** When you went through the welcome screen (and agreed to the rules), or null if you haven't. */
   welcomedAt: string | null;
+  /** Only when a bot is looking: what this server lets it do. */
+  botAccess?: BotAccess;
+}
+
+/** What a server lets a bot in it do. The server's owner or admins decide, per server. */
+export interface BotAccess {
+  /** Gets the text of other people's messages here (the bot asks, and the server allows it). */
+  readsMessages: boolean;
 }
 
 // ---- Levels -----------------------------------------------------------------------------
@@ -1563,8 +1571,13 @@ export interface Bot {
   owner: PublicUser | null;
   /** Any server's owner or admins can add it, not just its owner's servers. */
   isPublic: boolean;
-  /** Gets the text of messages in the channels it's in. Off: only clicks on its buttons and its own messages. */
+  /**
+   * Asks to read messages: set by its owner. It only gets the text of other people's messages in
+   * a server that also allows it (readsHere). Off: only clicks on its buttons and its own messages.
+   */
   readsMessages: boolean;
+  /** In a server's bot list: whether that server lets it read messages (it also has to ask). */
+  readsHere?: boolean;
   /** Where events are POSTed (signed), or null when it only uses the bot gateway. */
   eventsUrl: string | null;
   /** Signs the events POSTed to eventsUrl. Only shown to the bot's owner and super admins. */

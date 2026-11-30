@@ -108,11 +108,23 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
     return { bots: bots.inServer(sid, me), addable: bots.addable(me, sid), canMake: bots.canMake(me) };
   });
 
-  app.post<{ Params: { id: string }; Body: { botId?: unknown } }>("/api/servers/:id/bots", async (req) => {
+  /** { botId, readsMessages? }: adds a bot. readsMessages is whether it may read messages here (left out: if it asks). */
+  app.post<{ Params: { id: string }; Body: { botId?: unknown; readsMessages?: unknown } }>("/api/servers/:id/bots", async (req) => {
     const me = requireUser(req);
     const sid = id(req.params.id);
     bots.assertModerator(sid, me);
-    bots.addToServer(me, sid, id(req.body?.botId));
+    bots.addToServer(me, sid, id(req.body?.botId), req.body?.readsMessages as boolean | undefined);
+    ctx.serverChanged?.(sid);
+    return { bots: bots.inServer(sid, me), addable: bots.addable(me, sid), canMake: bots.canMake(me) };
+  });
+
+  /** { readsMessages }: what this server lets the bot do. The bot hears it as server.updated (botAccess). */
+  app.patch<{ Params: { id: string; botId: string }; Body: { readsMessages?: unknown } }>("/api/servers/:id/bots/:botId", async (req) => {
+    const me = requireUser(req);
+    const sid = id(req.params.id);
+    const botId = id(req.params.botId);
+    bots.assertModerator(sid, me);
+    bots.setAccess(sid, botId, req.body ?? {});
     ctx.serverChanged?.(sid);
     return { bots: bots.inServer(sid, me), addable: bots.addable(me, sid), canMake: bots.canMake(me) };
   });

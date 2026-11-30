@@ -250,6 +250,25 @@ describe("bots", () => {
 
     assert.equal((await call(bob, "PATCH", `/api/bots/${bot.id}`, { readsMessages: true })).status, 404);
     assert.equal((await call(owner, "PATCH", `/api/bots/${bot.id}`, { readsMessages: true })).body.readsMessages, true);
+    // Asking isn't enough: it was added before it asked, so this server hasn't allowed it yet.
+    await call(bob, "POST", `/api/conversations/${general.conversationId}/messages`, { body: "not yet" });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(gw.events.filter((e) => e.type === "message.created").length, 0);
+    assert.equal((await asBot("GET", `/channels/${general.id}/messages`)).status, 403);
+    assert.equal(((await asBot("GET", "/servers")).body as ChatServer[])[0]!.botAccess?.readsMessages, false);
+    const listed = (await call(owner, "GET", `/api/servers/${serverId}/bots`)).body.bots as Bot[];
+    assert.equal(listed[0]!.readsHere, false);
+
+    // Only someone who manages the server's bots can allow it, and the bot hears about it.
+    assert.equal((await call(bob, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: true })).status, 403);
+    assert.equal((await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: "yes" })).status, 400);
+    const allowed = await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: true });
+    assert.equal(allowed.status, 200);
+    assert.equal((allowed.body.bots as Bot[])[0]!.readsHere, true);
+    for (;;) {
+      const e = await gw.waitFor("server.updated");
+      if (e.server.botAccess?.readsMessages) break;
+    }
     await call(bob, "POST", `/api/conversations/${general.conversationId}/messages`, { body: "hello bot" });
     assert.equal((await gw.waitFor("message.created")).message.body, "hello bot");
     const history = (await asBot("GET", `/channels/${general.id}/messages`)).body as Message[];
@@ -259,6 +278,48 @@ describe("bots", () => {
     assert.ok(gw.events.every((e) => ["ready", "message.created", "message.updated", "server.updated", "server.removed", "interaction.created"].includes(e.type)));
     gw.ws.close();
     await call(owner, "PATCH", `/api/bots/${bot.id}`, { readsMessages: false });
+    // The server's say stays, but a bot that stops asking stops reading.
+    assert.equal((await asBot("GET", `/channels/${general.id}/messages`)).status, 403);
+    await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: false });
+  });
+
+  it("lets each server decide whether a bot reads messages there", async () => {
+    // A second server run by Bob, who adds the owner's bot once it's public.
+    s.ctx.db.prepare("UPDATE users SET can_create_servers = 1 WHERE id = ?").run(bobId);
+    const other = (await call(bob, "POST", "/api/servers", { name: "Bob's place" })).body as ChatServer;
+    const otherGeneral = other.channels[0]!;
+    assert.equal((await call(bob, "POST", `/api/servers/${other.id}/bots`, { botId: bot.id })).status, 404);
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: true, readsMessages: true });
+    await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: true });
+    // Bob adds it without letting it read.
+    const added = await call(bob, "POST", `/api/servers/${other.id}/bots`, { botId: bot.id, readsMessages: false });
+    assert.equal(added.status, 200);
+    assert.equal((added.body.bots as Bot[])[0]!.readsHere, false);
+
+    const gw = await botGateway();
+    await call(bob, "POST", `/api/conversations/${otherGeneral.conversationId}/messages`, { body: "bob's secret" });
+    await call(bob, "POST", `/api/conversations/${general.conversationId}/messages`, { body: "in the den" });
+    const e = await gw.waitFor("message.created");
+    assert.equal(e.message.body, "in the den");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(!gw.events.some((x) => x.type === "message.created" && x.message.body === "bob's secret"));
+    assert.equal((await asBot("GET", `/channels/${otherGeneral.id}/messages`)).status, 403);
+    assert.equal((await asBot("GET", `/channels/${general.id}/messages`)).status, 200);
+    const mine = ((await asBot("GET", "/servers")).body as ChatServer[]).map((sv) => [sv.id, sv.botAccess?.readsMessages]);
+    assert.deepEqual(mine, [
+      [serverId, true],
+      [other.id, false],
+    ]);
+    // People don't get botAccess on their own view.
+    assert.equal(((await call(bob, "GET", `/api/servers/${other.id}`)).body as ChatServer).botAccess, undefined);
+    gw.ws.close();
+
+    // Left out, a bot that asks is allowed on joining.
+    await call(bob, "DELETE", `/api/servers/${other.id}/bots/${bot.id}`);
+    assert.equal(((await call(bob, "POST", `/api/servers/${other.id}/bots`, { botId: bot.id })).body.bots as Bot[])[0]!.readsHere, true);
+    await call(bob, "DELETE", `/api/servers/${other.id}/bots/${bot.id}`);
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false, readsMessages: false });
+    await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: false });
   });
 
   it("tells the bot about clicks over its gateway, and sends its reply to the clicker only", async () => {

@@ -18,9 +18,12 @@ messages later, or hear clicks.
   way. They can add bots they own, bots marked *public*, or (super admins) any bot. A bot is
   always a plain member: it can't be made an admin or given the server. Locked channels stay
   hidden from it unless it's picked for them.
-- **Reading is off by default.** A bot only hears about clicks on its own buttons and its own
-  messages. Its owner can turn on *reads messages* to get the text of everything said in the
-  channels it can see; the Bots tab shows which bots read.
+- **Reading is off by default, and each server decides.** A bot only hears about clicks on its
+  own buttons and its own messages. Its owner can turn on *reads messages*, which means it
+  **asks** to read; it then gets the text of what's said in the channels it can see only in
+  servers whose owner or admins allow it. They tick that when adding it, or later under the bot
+  in the Bots tab, and can take it back any time. A bot added before it asked doesn't start
+  reading there until the server allows it.
 - **Same rules as everyone.** Its messages go through the server's automod, and it can post
   30 times a minute. Kids can click buttons only during their allowed hours, and people timed
   out can't click. A reply to a kid's click that trips their family filter isn't shown.
@@ -46,8 +49,8 @@ A session cookie never counts here, and a bot token counts nowhere else.
 | Call | What it does |
 | --- | --- |
 | `GET /me` | The bot. |
-| `GET /servers` | Servers it's in, with the channels it can see (each with its `id`). |
-| `GET /channels/:channelId/messages?before=&limit=` | History (needs *reads messages*). Each message has `author` `{ id, username, displayName }`. |
+| `GET /servers` | Servers it's in, with the channels it can see (each with its `id`) and `botAccess` `{ readsMessages }`: what that server lets it do. |
+| `GET /channels/:channelId/messages?before=&limit=` | History (needs *reads messages*, allowed by that server). Each message has `author` `{ id, username, displayName }`. |
 | `POST /channels/:channelId/messages` | `{ content, buttons? }`: posts in a text channel. |
 | `PATCH /messages/:id` | `{ content?, buttons? }`: edits its own message. `buttons: null` or `[]` removes them. |
 | `DELETE /messages/:id` | Deletes its own message. |
@@ -95,6 +98,15 @@ Events come over the gateway and, if the bot has an **events address**, are POST
 - `X-Dendrop-Signature`: `sha256=` + hex HMAC-SHA256 of `<timestamp>.<body>` with the signing secret
 
 Check the signature (and that the timestamp is recent) before trusting a POST.
+
+`server.updated` comes when the bot is added to a server and whenever a server changes what it
+lets the bot do; `server.botAccess.readsMessages` says whether it reads messages there.
+
+### For server admins
+
+`POST /api/servers/:id/bots` takes `{ botId, readsMessages? }` (left out: allowed if the bot asks),
+and `PATCH /api/servers/:id/bots/:botId` takes `{ readsMessages }`. Both need *Manage webhooks &
+bots*. Each bot in `GET /api/servers/:id/bots` has `readsHere`.
 
 ### Clicks
 
