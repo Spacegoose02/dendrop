@@ -132,8 +132,9 @@ export function cleanButtons(v: unknown): MessageButton[] | null | undefined {
 export class BotService {
   private readonly servers: ServerRepo;
   private readonly convos: ConversationRepo;
-  /** Recent posts per bot, for the per-minute limit. */
+  /** Recent posts per bot, for the per-minute limits: all of them, and per server ("botId:serverId"). */
   private readonly posts = new Map<number, number[]>();
+  private readonly serverPosts = new Map<string, number[]>();
   /** Recent clicks per person. */
   private readonly clicks = new Map<number, number[]>();
   /** Stops each bot's events-address listener. */
@@ -375,6 +376,7 @@ export class BotService {
     this.httpSinks.get(botId)?.();
     this.httpSinks.delete(botId);
     this.posts.delete(botId);
+    for (const key of [...this.serverPosts.keys()]) if (key.startsWith(`${botId}:`)) this.serverPosts.delete(key);
     return serverIds;
   }
 
@@ -494,13 +496,22 @@ export class BotService {
 
   // ---- Messages -----------------------------------------------------------------------
 
-  /** The per-minute limit on what a bot posts. */
-  private ratelimit(botId: number): void {
+  /**
+   * The per-minute limits on what a bot posts: BOT_LIMITS.perMinute in each server, and
+   * BOT_LIMITS.perMinuteTotal in all of them, so a bot in many servers isn't held to one budget.
+   */
+  private ratelimit(botId: number, conversationId: number): void {
     const t = Date.now();
-    const times = (this.posts.get(botId) ?? []).filter((x) => t - x < 60_000);
-    if (times.length >= BOT_LIMITS.perMinute) throw new HttpError(429, `A bot can post ${BOT_LIMITS.perMinute} times a minute`);
-    times.push(t);
-    this.posts.set(botId, times);
+    const serverId = this.servers.channelOrThreadChannel(conversationId)?.serverId ?? 0;
+    const key = `${botId}:${serverId}`;
+    const here = (this.serverPosts.get(key) ?? []).filter((x) => t - x < 60_000);
+    const all = (this.posts.get(botId) ?? []).filter((x) => t - x < 60_000);
+    if (here.length >= BOT_LIMITS.perMinute) throw new HttpError(429, `A bot can post ${BOT_LIMITS.perMinute} times a minute in each server`);
+    if (all.length >= BOT_LIMITS.perMinuteTotal) throw new HttpError(429, `A bot can post ${BOT_LIMITS.perMinuteTotal} times a minute in all its servers together`);
+    here.push(t);
+    all.push(t);
+    this.serverPosts.set(key, here);
+    this.posts.set(botId, all);
   }
 
   /** A text channel the bot can see, or a 404. */
@@ -527,7 +538,7 @@ export class BotService {
     if (c.kind !== "text") throw new HttpError(400, "Bots can only post in text channels");
     const buttons = cleanButtons(input.buttons) ?? null;
     const text = this.withMentions(c.conversationId, cleanBody(input.content));
-    this.ratelimit(bot.id);
+    this.ratelimit(bot.id, c.conversationId);
     this.automod.checkMessage(c.conversationId, bot, text);
     const m = this.convos.send(c.conversationId, bot.id, text, [], null, null, buttons);
     this.announce(c.conversationId, m, "message.created");
@@ -547,7 +558,7 @@ export class BotService {
     const m = this.own(bot, messageId);
     const buttons = cleanButtons(input.buttons);
     if (input.content === undefined && buttons === undefined) throw new HttpError(400, "Send content, buttons or both");
-    this.ratelimit(bot.id);
+    this.ratelimit(bot.id, m.conversationId);
     let out = m;
     if (input.content !== undefined) {
       const text = this.withMentions(m.conversationId, cleanBody(input.content));

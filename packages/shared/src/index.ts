@@ -1647,8 +1647,10 @@ export interface InteractionResponse {
 export const BOT_EVENT_TYPES = ["ready", "message.created", "message.updated", "server.updated", "server.removed", "interaction.created"] as const;
 
 export const BOT_LIMITS = {
-  /** Messages (and edits) a bot can post per minute. */
+  /** Messages (and edits) a bot can post per minute in each server, so one busy server can't use up the rest. */
   perMinute: 30,
+  /** Messages (and edits) a bot can post per minute in all its servers together. */
+  perMinuteTotal: 300,
   buttons: 5,
   buttonLabel: 40,
   buttonId: 64,

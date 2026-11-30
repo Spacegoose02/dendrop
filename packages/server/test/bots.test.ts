@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import WebSocket from "ws";
 import type { AdminBots, Bot, BotInvite, ChatServer, Message, MessageInPlace, NewBotToken, ServerEvent, ServerInvite } from "@dendrop/shared";
+import { BOT_LIMITS } from "@dendrop/shared";
 import { signEvent } from "../src/bots.js";
 import { now } from "../src/db.js";
 import { ServerRepo } from "../src/servers.js";
@@ -453,6 +454,25 @@ describe("bots", () => {
     assert.equal((await asBot("GET", "/me")).status, 200);
     await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false });
     s.ctx.db.prepare("UPDATE users SET is_super_admin = 0 WHERE username = 'owner'").run();
+  });
+
+  it("counts its posting limit per server", async () => {
+    s.ctx.db.prepare("UPDATE users SET can_create_servers = 1 WHERE id = ?").run(bobId);
+    const bobs = ((await call(bob, "GET", "/api/servers")).body as ChatServer[]).find((sv) => sv.ownerId === bobId)!;
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: true });
+    assert.equal((await call(bob, "POST", `/api/servers/${bobs.id}/bots`, { botId: bot.id })).status, 200);
+    // Fill up its minute in the owner's server (earlier tests already used some of it).
+    let status = 200;
+    for (let i = 0; i <= BOT_LIMITS.perMinute && status === 200; i++) status = (await asBot("POST", `/channels/${general.id}/messages`, { content: `tick ${i}` })).status;
+    assert.equal(status, 429);
+    // Bob's server has its own minute.
+    assert.equal((await asBot("POST", `/channels/${bobs.channels[0]!.id}/messages`, { content: "hi Bob" })).status, 200);
+    await call(bob, "DELETE", `/api/servers/${bobs.id}/bots/${bot.id}`);
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false });
+    // A fresh minute for the tests after this one.
+    const limits = s.ctx.bots as unknown as { posts: Map<number, number[]>; serverPosts: Map<string, number[]> };
+    limits.posts.clear();
+    limits.serverPosts.clear();
   });
 
   it("stops working with an old token, and leaves every server when deleted", async () => {
