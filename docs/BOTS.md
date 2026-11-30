@@ -25,7 +25,7 @@ messages later, or hear clicks.
   in the Bots tab, and can take it back any time. A bot added before it asked doesn't start
   reading there until the server allows it.
 - **Same rules as everyone.** Its messages go through the server's automod, and it can post
-  30 times a minute. Kids can click buttons only during their allowed hours, and people timed
+  30 times a minute in each server (300 a minute across all of them). Kids can click buttons only during their allowed hours, and people timed
   out can't click. A reply to a kid's click that trips their family filter isn't shown.
 - **Tokens are secret.** Only a hash is stored; the token is shown once, and *New token* closes
   the old one's connections at once. Deleting a bot takes it out of every server; its messages
