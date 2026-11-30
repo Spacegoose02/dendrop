@@ -984,6 +984,13 @@ export const MIGRATIONS: string[] = [
   -- added anywhere until they let it back. It stays in its servers, so letting it back is undo.
   ALTER TABLE bots ADD COLUMN suspended_at TEXT;
   `,
+  `
+  -- Disappearing messages: a chat's timer (seconds, or NULL for off), and when each message
+  -- sent under it is deleted for everyone.
+  ALTER TABLE conversations ADD COLUMN disappear_after INTEGER;
+  ALTER TABLE messages ADD COLUMN expires_at TEXT;
+  CREATE INDEX messages_expiring ON messages(expires_at) WHERE expires_at IS NOT NULL AND deleted_at IS NULL;
+  `,
 ];
 
 export function now(): string {

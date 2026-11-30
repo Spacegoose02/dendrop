@@ -2767,3 +2767,11 @@ h5.md-h {
     animation: none;
   }
 }
+
+/* ---- Disappearing messages ------------------------------------------------------------------ */
+.disappear-banner {
+  margin: 0 16px 6px;
+}
+.notify-menu .disappear-note {
+  margin: 0 8px 6px;
+}

@@ -1,4 +1,4 @@
-# Search, replies, mentions, send later, notifications, formatting and link previews
+# Search, replies, mentions, send later, disappearing messages, notifications, formatting and link previews
 
 Everyday message features. Everything here respects end-to-end encryption: the server never
 reads an encrypted chat to make any of it work.
@@ -36,6 +36,21 @@ with `{ body, keyVersion?, mentions?, mentionsEveryone?, replyToId?, sendAt }`,
 `PATCH /api/scheduled/:id` (`{ body, keyVersion, ... }` together and/or `sendAt`; clears an error),
 `POST /api/scheduled/:id/send` and `DELETE /api/scheduled/:id`. Your devices hear
 `scheduled.updated` and `scheduled.removed` on the gateway.
+
+## Disappearing messages
+
+The ⏳ in a DM's or group chat's header sets how long new messages last: 5 minutes, 1 hour,
+8 hours, 1 day, 1 week or 4 weeks, or off. Anyone in the chat can change it, and everyone sees
+a line above the message box while it's on.
+
+- Each message gets its own timer when it's sent, so changing the setting doesn't touch
+  messages already sent, and turning it off keeps the ones still counting down on their timer.
+- When the time is up the server deletes the message for everyone, with its files, reactions
+  and earlier versions, within about 15 seconds. The apps hide it at that moment.
+- Encrypted chats work the same way: the server only knows when, never what.
+- Not in a chat with a kid account, since parents' oversight relies on messages staying
+  ([KIDS.md](KIDS.md)). Linking a kid to a parent turns it off in that kid's chats.
+- Like any app, it can't stop someone from taking a screenshot or copying a message first.
 
 ## Search
 

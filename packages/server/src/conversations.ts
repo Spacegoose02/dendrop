@@ -1,4 +1,4 @@
-import { EVERYONE_RE, LIMITS, MENTION_RE, type Attachment, type ReplyRef, type MessageButton, type Conversation, type ForwardRef, type MessageInPlace, type MessagePlace, type ConversationE2ee, type Message, type MessageEdit, type NudgeKind, type ReadState, type ThreadRef, type UnreadCount, type WrappedKey } from "@dendrop/shared";
+import { DISAPPEAR_AFTER, EVERYONE_RE, LIMITS, MENTION_RE, type Attachment, type ReplyRef, type MessageButton, type Conversation, type ForwardRef, type MessageInPlace, type MessagePlace, type ConversationE2ee, type Message, type MessageEdit, type NudgeKind, type ReadState, type ThreadRef, type UnreadCount, type WrappedKey } from "@dendrop/shared";
 import { now, tx, type Db } from "./db.js";
 import { HttpError } from "./errors.js";
 import { ExpressionRepo } from "./expressions.js";
@@ -15,6 +15,8 @@ interface ConversationRow {
   dm_key: string | null;
   created_at: string;
   last_message_at: string | null;
+  kind: string;
+  disappear_after: number | null;
 }
 
 /** The dm_key of someone's notes to self: a 1:1 conversation with only them in it. */
@@ -42,6 +44,7 @@ interface MessageRow {
   reply_to_id: number | null;
   mentions_everyone: number;
   forwarded: string | null;
+  expires_at: string | null;
 }
 
 /** Extras for a new message: what it replies to, and who it pings. */
@@ -171,7 +174,61 @@ export class ConversationRepo {
         const u = this.users.byId(id);
         return u ? [toPublic(u)] : [];
       }),
+      disappearAfter: r.disappear_after,
     };
+  }
+
+  /**
+   * Turns disappearing messages on (seconds, one of DISAPPEAR_AFTER) or off (null) for a DM or
+   * group chat. Any member can. Not in a chat with a kid: their parents' oversight relies on
+   * messages staying (see docs/KIDS.md). Messages already sent keep their own timer.
+   */
+  setDisappearing(conversationId: number, userId: number, seconds: unknown): void {
+    if (!this.isMember(conversationId, userId)) throw new HttpError(404, "No such conversation");
+    const r = this.db.prepare("SELECT kind FROM conversations WHERE id = ?").get(conversationId) as { kind: string } | undefined;
+    if (!r || r.kind !== "dm") throw new HttpError(400, "Disappearing messages are for DMs and group chats");
+    let value: number | null = null;
+    if (seconds !== null && seconds !== 0) {
+      if (!DISAPPEAR_AFTER.some((o) => o.seconds === seconds)) throw new HttpError(400, "Pick one of the disappearing message timers");
+      if (this.hasKid(conversationId)) throw new HttpError(403, "Disappearing messages can't be used in a chat with a kid account");
+      value = seconds as number;
+    }
+    this.db.prepare("UPDATE conversations SET disappear_after = ? WHERE id = ?").run(value, conversationId);
+  }
+
+  /** A kid account (one linked to a parent) is in it: parents' oversight needs messages to stay. */
+  private hasKid(conversationId: number): boolean {
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM conversation_members m WHERE m.conversation_id = ? AND m.user_id IN (SELECT kid_id FROM family_links) LIMIT 1",
+      )
+      .get(conversationId);
+  }
+
+  /** Turns disappearing messages off in every chat a kid is in (when they're linked to a parent). Says which chats changed. */
+  stopDisappearingFor(kidId: number): number[] {
+    const ids = (
+      this.db
+        .prepare("SELECT c.id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id WHERE m.user_id = ? AND c.disappear_after IS NOT NULL")
+        .all(kidId) as { id: number }[]
+    ).map((r) => r.id);
+    for (const id of ids) this.db.prepare("UPDATE conversations SET disappear_after = NULL WHERE id = ?").run(id);
+    return ids;
+  }
+
+  /** When a message sent now in this chat disappears, or null. */
+  private expiry(conversationId: number, sentAt: string): string | null {
+    const r = this.db.prepare("SELECT disappear_after FROM conversations WHERE id = ?").get(conversationId) as { disappear_after: number | null } | undefined;
+    return r?.disappear_after ? new Date(Date.parse(sentAt) + r.disappear_after * 1000).toISOString() : null;
+  }
+
+  /** Messages whose disappearing timer has run out and that aren't deleted yet, oldest first. */
+  expiredMessageIds(at: string, limit = 200): number[] {
+    return (
+      this.db.prepare("SELECT id FROM messages WHERE expires_at IS NOT NULL AND deleted_at IS NULL AND expires_at <= ? ORDER BY expires_at LIMIT ?").all(at, limit) as {
+        id: number;
+      }[]
+    ).map((r) => r.id);
   }
 
   /**
@@ -412,6 +469,7 @@ export class ConversationRepo {
       mentions: r.deleted_at ? [] : (mentions.get(r.id) ?? []),
       mentionsEveryone: !r.deleted_at && !!r.mentions_everyone,
       forwarded: r.forwarded ? (JSON.parse(r.forwarded) as ForwardRef) : null,
+      expiresAt: r.expires_at ?? null,
     }));
   }
 
@@ -460,7 +518,7 @@ export class ConversationRepo {
       const t = now();
       const res = this.db
         .prepare(
-          "INSERT INTO messages (conversation_id, author_id, body, created_at, key_version, webhook_id, webhook_name, buttons, reply_to_id, mentions_everyone, forwarded) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO messages (conversation_id, author_id, body, created_at, key_version, webhook_id, webhook_name, buttons, reply_to_id, mentions_everyone, forwarded, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .run(
           conversationId,
@@ -474,6 +532,7 @@ export class ConversationRepo {
           reply?.id ?? null,
           pings.everyone ? 1 : 0,
           forwarded ? JSON.stringify(forwarded) : null,
+          this.expiry(conversationId, t),
         );
       const mid = Number(res.lastInsertRowid);
       this.saveMentions(mid, pings.ids);
@@ -505,8 +564,8 @@ export class ConversationRepo {
     const id = tx(this.db, () => {
       const t = now();
       const res = this.db
-        .prepare("INSERT INTO messages (conversation_id, author_id, body, created_at, key_version, nudge) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(conversationId, authorId, text, t, version, card.nudge ?? null);
+        .prepare("INSERT INTO messages (conversation_id, author_id, body, created_at, key_version, nudge, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(conversationId, authorId, text, t, version, card.nudge ?? null, this.expiry(conversationId, t));
       const mid = Number(res.lastInsertRowid);
       card.add?.(mid);
       this.db.prepare("UPDATE conversations SET last_message_at = ? WHERE id = ?").run(t, conversationId);

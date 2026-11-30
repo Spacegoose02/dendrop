@@ -55,6 +55,8 @@ import { startForward, toggleSaved, useSavedIds } from "./Inbox.tsx";
 import { rackyFiles, sendToRacky, type RackySource } from "./racky.ts";
 import { useRackyAddress } from "./RackySettings.tsx";
 import { clearJump, openSearch, requestJump, useJumpTarget } from "./Search.tsx";
+import { DisappearingMenu } from "./Disappearing.tsx";
+import { disappearLabel, hasDisappeared, useDisappearClock } from "./disappear.ts";
 import { keepMessages, keptMessages } from "./messageStore.ts";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -190,6 +192,8 @@ export function Chat({
   // The couples kit: only for 1:1 chats between two adult accounts (the server checks too).
   const couplesPossible = !!me.couplesKit && !channel && !conversation.isGroup && !me.isKid && !kid && conversation.members.length === 2 && conversation.guardians.length === 0;
   const { kit: couplesKit } = useCouplesKit(conversation.id, couplesPossible);
+  // Disappearing messages: DMs and group chats without kids (the server checks too).
+  const disappearPossible = !channel && !me.isKid && !kid && conversation.guardians.length === 0;
   const showCouples = couplesPossible && !!couplesKit?.eligible;
   const couplesAsked = couplesKit?.state === "invited" && couplesKit.invitedBy !== me.id;
   const [couplesOpen, setCouplesOpen] = useState(false);
@@ -661,7 +665,9 @@ export function Chat({
     }
   };
 
-  const messages = history?.messages ?? [];
+  const loaded = history?.messages ?? [];
+  const clock = useDisappearClock(loaded);
+  const messages = loaded.some((m) => m.expiresAt) ? loaded.filter((m) => !hasDisappeared(m, clock)) : loaded;
   // "Seen" goes under my newest message that someone else has read.
   const myLast = [...messages].reverse().find((m) => m.authorId === me.id && !m.webhook);
   const seenBy = myLast
@@ -793,6 +799,7 @@ export function Chat({
             🔍
           </button>
           <NotifyMenu conversationId={conversation.id} serverId={channel?.serverId} serverName={channel?.serverName} />
+          {disappearPossible && <DisappearingMenu conversation={conversation} />}
           {onPopOut && (
             <button className="ghost icon" onClick={onPopOut} title="Pop out into its own window" aria-label="Pop out into its own window">
               ⧉
@@ -1202,6 +1209,11 @@ export function Chat({
           </p>
         )}
         {timeUp && <p className="family-banner small">⏰ {timeUp} You can still read messages.</p>}
+        {!channel && !!conversation.disappearAfter && (
+          <p className="muted small disappear-banner" role="status">
+            ⏳ Disappearing messages are on: new messages are deleted for everyone {disappearLabel(conversation.disappearAfter)} after they're sent.
+          </p>
+        )}
         {channel?.readOnly && <p className="family-banner small">🔒 {channel.readOnly}</p>}
         {!!channel?.slowmode && !channel.readOnly && (
           <p className="muted small slowmode-note" role="status">

@@ -116,6 +116,8 @@ export interface Context {
   downloads: DownloadsService;
   /** Set by the server routes: sends a server's members its new state (and prunes voice). */
   serverChanged?: (serverId: number) => void;
+  /** Set by the DM routes: deletes messages whose disappearing timer ran out (every 15 seconds, and from tests). */
+  sweepDisappearing?: (at?: string) => number;
   /** Set by the server routes: XP and raccoon ranks. */
   levels?: LevelService;
   /** Set by the server routes: how many people are in a voice channel. */
