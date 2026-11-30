@@ -52,6 +52,8 @@ import { LinkPreviews } from "./LinkPreview.tsx";
 import { postMessage, scheduleMessage } from "./send.ts";
 import { ScheduledBar, ScheduledDialog, ScheduleMenu, useScheduled, whenText } from "./Scheduled.tsx";
 import { startForward, toggleSaved, useSavedIds } from "./Inbox.tsx";
+import { rackyFiles, sendToRacky, type RackySource } from "./racky.ts";
+import { useRackyAddress } from "./RackySettings.tsx";
 import { clearJump, openSearch, requestJump, useJumpTarget } from "./Search.tsx";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -202,7 +204,7 @@ export function Chat({
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const scheduled = useScheduled(conversation.id, me.id);
   const [scheduledOpen, setScheduledOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReactNode>(null);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 5000);
@@ -659,6 +661,60 @@ export function Chat({
   const keywords = useNotificationSettings().keywords;
   const mine_ = (m: ChatMessage) => m.authorId === me.id && !m.webhook;
   const maskText = (t: string) => (filter ? maskBlockedWords(t, filter) : t);
+  /** Save to Racky: your own Racky address, set in Settings → Racky on this device. Not for kid accounts. */
+  const rackyAt = useRackyAddress();
+  const [rackyBusy, setRackyBusy] = useState<number | null>(null);
+  const saveToRacky = async (m: ChatMessage) => {
+    if (!rackyAt || rackyBusy) return;
+    setRackyBusy(m.id);
+    try {
+      // Encrypted files are downloaded and decrypted here, the same way they are for viewing.
+      const sources: RackySource[] = m.attachments.flatMap((a, j): RackySource[] => {
+        if (!m.keyVersion) {
+          return [
+            {
+              name: a.name,
+              type: a.contentType,
+              size: a.size,
+              load: async () => {
+                const res = await fetch(a.url, { credentials: "same-origin" });
+                if (!res.ok) throw new Error(`Couldn't download ${a.name} (${res.status})`);
+                return res.blob();
+              },
+            },
+          ];
+        }
+        const meta = m.files?.[j];
+        return meta ? [{ name: meta.n, type: meta.ty, size: meta.s, load: () => decryptFile(m, a, meta) }] : [];
+      });
+      const { files, skipped } = await rackyFiles(sources);
+      const where = channel ? `${channel.serverName ? `${channel.serverName} ` : ""}#${title}` : title;
+      const reply = await sendToRacky(rackyAt, {
+        text: m.text ? fromMentionTokens(fromTokens(m.text, emojis), conversation.members) : "",
+        author: m.webhook ? m.webhook.name : nameOf(m.authorId),
+        channel: where,
+        ...(files.length ? { attachments: files } : {}),
+      });
+      const left = skipped ? ` (${skipped === 1 ? "1 file" : `${skipped} files`} left out: over 25 MB or more than 20)` : "";
+      setNotice(
+        <>
+          Saved to Racky{left}.
+          {reply.url && (
+            <>
+              {" "}
+              <a href={reply.url} target="_blank" rel="noreferrer">
+                Open note
+              </a>
+            </>
+          )}
+        </>,
+      );
+    } catch (e) {
+      setNotice(`Couldn't save to Racky: ${(e as Error).message}`);
+    } finally {
+      setRackyBusy(null);
+    }
+  };
   /** Scrolls to a message and highlights it for a moment; older pages load until it's there. */
   const jumpTo = (messageId: number) => {
     const el = document.getElementById(`msg-${messageId}`);
@@ -1045,6 +1101,17 @@ export function Chat({
                         aria-pressed={savedIds.has(m.id)}
                       >
                         🔖
+                      </button>
+                    )}
+                    {rackyAt && !m.locked && !me.isKid && !kid && (
+                      <button
+                        className="ghost"
+                        onClick={() => void saveToRacky(m)}
+                        disabled={rackyBusy !== null}
+                        title={rackyBusy === m.id ? "Saving to Racky…" : "Save to Racky"}
+                        aria-label="Save to Racky"
+                      >
+                        {rackyBusy === m.id ? "…" : "🗒️"}
                       </button>
                     )}
                     {mine && !m.locked && !m.poll && !m.game && !m.nudge && !m.forwarded && (

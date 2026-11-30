@@ -133,6 +133,7 @@ Built on Phase 1 accounts, so it can start earlier if it becomes the priority. S
   - **Kid accounts:** LootDen's kid profiles and parent links can seed Dendrop's kid-safe accounts (Phase 5), so a parent sets things up once.
   - **Game links:** pasting a LootDen game link shows a card with cover art and a "Send to PC" button.
 - **Integrations → Den Duty integration.** [Den Duty](https://github.com/Spacegoose02/den-duty) is the family's chore tracker. Done: kids' chores today under their name for them and their parents, its events posted into a family channel and a grown-ups-only channel, and time-outs that pause chat or hold it until chores are done, plus a "chores first" rule ([DENDUTY.md](DENDUTY.md)). Approving or sending back chores with buttons in the parents channel is done too.
+- **Integrations → Racky.** Done: **Save to Racky** on any message sends it and its files (decrypted on your device) to your own Racky notes ([RACKY.md](RACKY.md)).
 - A general bot / webhook API, which the LootDen integration and the kid-safe alert webhooks both use. Incoming webhooks are done (Server settings → Webhooks), and so are bots: accounts that post with buttons, hear clicks and answer ([BOTS.md](BOTS.md)).
 
 ---

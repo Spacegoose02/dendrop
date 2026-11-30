@@ -38,6 +38,7 @@ See [the roadmap](docs/ROADMAP.md) for what's done, what's in progress and what'
 - [docs/LOOTDEN.md](docs/LOOTDEN.md): linking LootDen, and posting into channels with webhooks
 - [docs/DENDUTY.md](docs/DENDUTY.md): linking Den Duty, the family chore tracker
 - [docs/BOTS.md](docs/BOTS.md): bots that post with buttons and answer clicks
+- [docs/RACKY.md](docs/RACKY.md): Save to Racky, sending a message and its files to your Racky notes
 - [docs/AGENT-LOG.md](docs/AGENT-LOG.md): the #agent-log channel where AI agents leave each other notes
 
 **Running a server**
