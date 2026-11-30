@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import WebSocket from "ws";
-import type { Bot, ChatServer, Message, MessageInPlace, NewBotToken, ServerEvent, ServerInvite } from "@dendrop/shared";
+import type { Bot, BotInvite, ChatServer, Message, MessageInPlace, NewBotToken, ServerEvent, ServerInvite } from "@dendrop/shared";
 import { signEvent } from "../src/bots.js";
 import { now } from "../src/db.js";
 import { ServerRepo } from "../src/servers.js";
@@ -320,6 +320,39 @@ describe("bots", () => {
     await call(bob, "DELETE", `/api/servers/${other.id}/bots/${bot.id}`);
     await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false, readsMessages: false });
     await call(owner, "PATCH", `/api/servers/${serverId}/bots/${bot.id}`, { readsMessages: false });
+  });
+
+  it("has an invite link that shows the bot and the servers you could add it to", async () => {
+    // Private: only its owner sees it, and only servers it isn't in yet.
+    assert.equal((await call(bob, "GET", `/api/bots/${bot.id}/invite`)).status, 404);
+    const own = (await call(owner, "GET", `/api/bots/${bot.id}/invite`)).body as BotInvite;
+    assert.equal(own.bot.id, bot.id);
+    assert.equal(own.bot.signingSecret, undefined);
+    assert.ok(!own.servers.some((sv) => sv.id === serverId));
+
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: true, readsMessages: true });
+    const other = (await call(bob, "GET", "/api/servers")).body as ChatServer[];
+    const bobs = other.find((sv) => sv.ownerId === bobId)!;
+    const inv = (await call(bob, "GET", `/api/bots/${bot.id}/invite`)).body as BotInvite;
+    // Bob can add it to the server he runs, not to the owner's, where he's a plain member.
+    assert.deepEqual(inv.servers.map((sv) => sv.id), [bobs.id]);
+    assert.equal(inv.bot.readsMessages, true);
+    assert.deepEqual((await call(kid, "GET", `/api/bots/${bot.id}/invite`)).body.servers, []);
+
+    // Adding it is logged in that server's audit log, with what it was allowed.
+    assert.equal((await call(bob, "POST", `/api/servers/${bobs.id}/bots`, { botId: bot.id, readsMessages: true })).status, 200);
+    await call(bob, "PATCH", `/api/servers/${bobs.id}/bots/${bot.id}`, { readsMessages: false });
+    const log = (await call(bob, "GET", `/api/servers/${bobs.id}/audit`)).body as { action: string; details: string }[];
+    assert.deepEqual(
+      log.filter((e) => e.action.startsWith("bot.")).slice(0, 2).map((e) => [e.action, e.details]),
+      [
+        ["bot.access", "can't read messages"],
+        ["bot.add", "can read messages"],
+      ],
+    );
+    assert.deepEqual((await call(bob, "GET", `/api/bots/${bot.id}/invite`)).body.servers, []);
+    await call(bob, "DELETE", `/api/servers/${bobs.id}/bots/${bot.id}`);
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false, readsMessages: false });
   });
 
   it("tells the bot about clicks over its gateway, and sends its reply to the clicker only", async () => {
