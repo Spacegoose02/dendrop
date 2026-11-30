@@ -12,6 +12,7 @@ COPY packages/theme/package.json packages/theme/
 COPY packages/server/package.json packages/server/
 COPY packages/web/package.json packages/web/
 COPY packages/desktop/package.json packages/desktop/
+COPY packages/e2e/package.json packages/e2e/
 RUN npm ci --ignore-scripts
 COPY packages/shared packages/shared
 COPY packages/theme packages/theme
@@ -33,6 +34,7 @@ COPY packages/theme/package.json packages/theme/
 COPY packages/server/package.json packages/server/
 COPY packages/web/package.json packages/web/
 COPY packages/desktop/package.json packages/desktop/
+COPY packages/e2e/package.json packages/e2e/
 # openssl makes the certificate for DENDROP_HTTPS=self-signed (docker-entrypoint.sh).
 RUN apk add --no-cache openssl \
     && npm ci --omit=dev --ignore-scripts --workspace @dendrop/server --workspace @dendrop/shared \

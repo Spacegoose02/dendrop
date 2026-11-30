@@ -160,6 +160,7 @@ npm install
 npm run dev:server   # API and gateway on :8080, data in ./data
 npm run dev:web      # web client on :5173, proxied to the API
 npm test
+npm run build && npm run test:e2e   # browser tests in Chrome ([README](packages/e2e/README.md))
 ```
 
 `npm run dev:server` keeps its data in `./data`.
@@ -173,3 +174,4 @@ npm test
 | `packages/desktop` | Electron app for Windows 11 and Linux, wrapping the web client ([README](packages/desktop/README.md)) |
 | `packages/android` | Capacitor Android app, with chat bubbles, a call screen and update checks ([README](packages/android/README.md)) |
 | `packages/ios` | Capacitor iPhone app, with CallKit calls and APNs notifications ([README](packages/ios/README.md)) |
+| `packages/e2e` | Browser tests: sign-in, DMs, encrypted DMs and calls in Chrome against a real server ([README](packages/e2e/README.md)) |

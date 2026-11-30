@@ -1,0 +1,13 @@
+{
+  "name": "@dendrop/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests: real Chrome against a real server, the way people use Dendrop.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0"
+  }
+}
