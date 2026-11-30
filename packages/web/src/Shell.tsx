@@ -730,6 +730,24 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return () => window.removeEventListener("dendrop:voice-move", onMove);
   });
 
+  /**
+   * A call's media key comes from the conversation key, which the first message normally makes.
+   * Calling before anyone has written would leave the call unencrypted, so make the key now
+   * when everyone in the chat has encryption on (or a new version when someone has reset).
+   */
+  const keyForCall = async (conversationId: number) => {
+    const c = conversations.find((x) => x.id === conversationId);
+    if (!c || !keyring.identity) return;
+    try {
+      const version = await keyring.forSending(c);
+      if (version !== null && c.e2ee?.version !== version) {
+        setConversations((cs) => cs.map((x) => (x.id === conversationId ? { ...x, e2ee: { version, missing: [] } } : x)));
+      }
+    } catch {
+      // The call panel says why an encrypted call can't start.
+    }
+  };
+
   const startCall = async (conversationId: number, video: boolean) => {
     if (inVoice) {
       if (!confirm("Leave the voice channel and join this call?")) return;
@@ -742,6 +760,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     }
     setCallError(null);
     try {
+      await keyForCall(conversationId);
       const j = await api<CallJoin>(`/api/conversations/${conversationId}/call`, { body: { video } });
       // Whoever answers with video starts with their camera on, like the caller.
       setInCall({ ...j, call: { ...j.call, video, startedBy: video ? me.id : j.call.startedBy } });
