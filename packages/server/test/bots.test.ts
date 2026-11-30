@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import WebSocket from "ws";
-import type { Bot, BotInvite, ChatServer, Message, MessageInPlace, NewBotToken, ServerEvent, ServerInvite } from "@dendrop/shared";
+import type { AdminBots, Bot, BotInvite, ChatServer, Message, MessageInPlace, NewBotToken, ServerEvent, ServerInvite } from "@dendrop/shared";
 import { signEvent } from "../src/bots.js";
 import { now } from "../src/db.js";
 import { ServerRepo } from "../src/servers.js";
@@ -413,6 +413,46 @@ describe("bots", () => {
     await call(owner, "PATCH", `/api/servers/${serverId}/automod`, { words: { enabled: true, words: ["pineapple"], actions: ["block"], exemptRoles: [] } });
     assert.equal((await asBot("POST", `/channels/${general.id}/messages`, { content: "pineapple pizza" })).status, 400);
     await call(owner, "PATCH", `/api/servers/${serverId}/automod`, { words: { enabled: false } });
+  });
+
+  it("lets a super admin turn off public bots, and suspend a bot", async () => {
+    s.ctx.db.prepare("UPDATE users SET is_super_admin = 1 WHERE username = 'owner'").run();
+    s.ctx.db.prepare("UPDATE users SET can_create_servers = 1 WHERE id = ?").run(bobId);
+    const bobs = ((await call(bob, "GET", "/api/servers")).body as ChatServer[]).find((sv) => sv.ownerId === bobId)!;
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: true });
+    assert.equal((await call(bob, "GET", "/api/admin/bots")).status, 403);
+    const view = (await call(owner, "GET", "/api/admin/bots")).body as AdminBots;
+    assert.equal(view.settings.publicBots, true);
+    assert.ok(view.bots.some((b) => b.id === bot.id));
+
+    // Public bots off: Bob can't find or add it; its maker still can in their own servers.
+    assert.equal((await call(owner, "PUT", "/api/admin/bots", { publicBots: "no" })).status, 400);
+    assert.equal(((await call(owner, "PUT", "/api/admin/bots", { publicBots: false })).body as AdminBots).settings.publicBots, false);
+    assert.ok(!((await call(bob, "GET", `/api/servers/${bobs.id}/bots`)).body.addable as Bot[]).some((b) => b.id === bot.id));
+    assert.equal((await call(bob, "GET", `/api/bots/${bot.id}/invite`)).status, 404);
+    assert.equal((await call(bob, "POST", `/api/servers/${bobs.id}/bots`, { botId: bot.id })).status, 404);
+    await call(owner, "PUT", "/api/admin/bots", { publicBots: true });
+    assert.equal((await call(bob, "GET", `/api/bots/${bot.id}/invite`)).status, 200);
+
+    // Suspended: the token stops working at once and it can't be added; letting it back undoes it.
+    const gw = await botGateway();
+    const closed = new Promise<number>((r) => gw.ws.once("close", (code) => r(code)));
+    assert.equal((await call(bob, "PUT", `/api/admin/bots/${bot.id}/suspended`, { on: true })).status, 403);
+    const suspended = (await call(owner, "PUT", `/api/admin/bots/${bot.id}/suspended`, { on: true })).body as AdminBots;
+    assert.equal(suspended.bots.find((b) => b.id === bot.id)!.suspended, true);
+    assert.equal(await closed, 4401);
+    assert.equal((await asBot("GET", "/me")).status, 401);
+    assert.equal((await call(bob, "GET", `/api/bots/${bot.id}/invite`)).status, 403);
+    assert.equal((await call(bob, "POST", `/api/servers/${bobs.id}/bots`, { botId: bot.id })).status, 403);
+    // It stays in its servers, so letting it back is a real undo.
+    assert.ok(((await call(owner, "GET", `/api/servers/${serverId}/bots`)).body.bots as Bot[]).some((b) => b.id === bot.id && b.suspended));
+    const log = (await call(owner, "GET", "/api/admin/audit")).body as { action: string }[];
+    assert.ok(log.some((e) => e.action === "bot.suspend"));
+    assert.ok(log.some((e) => e.action === "bots.update"));
+    await call(owner, "PUT", `/api/admin/bots/${bot.id}/suspended`, { on: false });
+    assert.equal((await asBot("GET", "/me")).status, 200);
+    await call(owner, "PATCH", `/api/bots/${bot.id}`, { isPublic: false });
+    s.ctx.db.prepare("UPDATE users SET is_super_admin = 0 WHERE username = 'owner'").run();
   });
 
   it("stops working with an old token, and leaves every server when deleted", async () => {

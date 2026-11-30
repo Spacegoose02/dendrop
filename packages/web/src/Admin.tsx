@@ -7,6 +7,7 @@ import { BackupSection, InstanceAuditSection } from "./Audit.tsx";
 import { HealthSection } from "./Health.tsx";
 import { Modal } from "./Modal.tsx";
 import { AdminSignInSection } from "./SignIns.tsx";
+import { AdminBotsSection } from "./Bots.tsx";
 import { ServerIcon } from "./Servers.tsx";
 
 /**
@@ -54,6 +55,7 @@ export function AdminDialog({ onClose, version }: { onClose: () => void; version
       <p className="muted small">Reports of people, and of messages in DMs and group chats. Messages in servers go to each server's moderators instead.</p>
       <ReportsList key={version} serverId={null} />
       <AdminSignInSection />
+      <AdminBotsSection />
       <div className="section-label">Who can make servers</div>
       {requests?.length === 0 && <p className="muted small">No requests yet.</p>}
       {requests?.map((r) => (

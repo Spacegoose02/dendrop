@@ -245,6 +245,15 @@ const RULES: Record<string, Rule> = {
       .map(([k, v]) => `${k} ${v ? "on" : "off"}`)
       .join(", "),
   }),
+  "PUT /api/admin/bots": (_p, b) => ({
+    serverId: null,
+    action: "bots.update",
+    details: Object.entries(b)
+      .filter(([, v]) => typeof v === "boolean")
+      .map(([k, v]) => `${k} ${v ? "on" : "off"}`)
+      .join(", "),
+  }),
+  "PUT /api/admin/bots/:id/suspended": (p, b) => (typeof b.on === "boolean" ? { serverId: null, action: b.on ? "bot.suspend" : "bot.unsuspend", targetUserId: num(p.id) } : null),
   "PUT /api/admin/accounts/:id/password": (p) => ({ serverId: null, action: "account.password", targetUserId: num(p.id) }),
   "PUT /api/admin/accounts/:id/signins/:provider": (p, b) => ({
     serverId: null,
