@@ -1590,6 +1590,15 @@ export interface Bot {
   lastSeenAt: string | null;
 }
 
+/**
+ * What a bot's invite link (/add-bot/:id) shows: the bot, and the servers you could add it to
+ * (ones where you can manage bots and it isn't in yet). Public bots, or your own.
+ */
+export interface BotInvite {
+  bot: Bot;
+  servers: ChatServerSummary[];
+}
+
 /** A bot just made, or given a new token: the only time the token is shown. */
 export interface NewBotToken {
   bot: Bot;
@@ -2200,6 +2209,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "webhook.delete": "deleted a webhook",
   "bot.add": "added a bot",
   "bot.remove": "removed a bot",
+  "bot.access": "changed what a bot can do",
   "event.create": "scheduled an event",
   "event.update": "changed an event",
   "event.delete": "cancelled an event",

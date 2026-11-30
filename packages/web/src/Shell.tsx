@@ -37,7 +37,7 @@ import { ForwardDialog, InboxPanel, setSaved, startForward, useForwarding, type 
 import { startWebPush } from "./webpush.ts";
 import { channelTitle } from "./channels.ts";
 import { EventReminderCard, EventsDialog } from "./Events.tsx";
-import { BOT_REPLY_EVENT, type BotReplyDetail } from "./Bots.tsx";
+import { AddBotDialog, BOT_REPLY_EVENT, type BotReplyDetail } from "./Bots.tsx";
 import { Chat, type ChannelInfo } from "./Chat.tsx";
 import { canPinIn, ForumView, PinsDialog, runsThreads, ThreadActions } from "./Threads.tsx";
 import { excerptOf, ReminderTray, type FiredReminder } from "./Fun.tsx";
@@ -91,7 +91,9 @@ type ServerDialog =
   | { kind: "welcome"; serverId: number }
   | { kind: "admin" }
   | { kind: "events"; serverId: number }
-  | { kind: "link"; code: string };
+  | { kind: "link"; code: string }
+  /** Opened from a bot's invite link: …/add-bot/ID. */
+  | { kind: "bot"; botId: number };
 
 /** The conversation behind a view, if it shows one. */
 const viewConversation = (v: View, servers: ChatServer[]): number | null => {
@@ -199,9 +201,11 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
   const [serverDialog, setServerDialog] = useState<ServerDialog | null>(() => {
     // Opened from an invite link: …/invite/CODE.
     const m = /^\/invite\/([A-Za-z0-9_-]{8,32})\/?$/.exec(location.pathname);
-    if (!m) return null;
+    // Or a bot's: …/add-bot/ID.
+    const b = /^\/add-bot\/(\d{1,12})\/?$/.exec(location.pathname);
+    if (!m && !b) return null;
     history.replaceState(null, "", "/");
-    return { kind: "link", code: m[1]! };
+    return m ? { kind: "link", code: m[1]! } : { kind: "bot", botId: Number(b![1]) };
   });
   /** Threads and forum posts seen so far, by id, kept live by the gateway. */
   const [threads, setThreads] = useState<Record<number, Thread>>({});
@@ -1467,6 +1471,17 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           onJoined={(sv) => {
             setServerDialog(null);
             openServer(sv);
+          }}
+        />
+      )}
+      {serverDialog?.kind === "bot" && !encryptionDialog && (
+        <AddBotDialog
+          botId={serverDialog.botId}
+          onClose={() => setServerDialog(null)}
+          onAdded={(serverId) => {
+            setServerDialog(null);
+            const sv = serversRef.current.find((x) => x.id === serverId);
+            if (sv) openServer(sv);
           }}
         />
       )}

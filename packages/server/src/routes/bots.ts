@@ -58,6 +58,9 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
     },
   );
 
+  /** A bot's invite link: the bot, and the servers you could add it to. */
+  app.get<{ Params: { id: string } }>("/api/bots/:id/invite", async (req) => bots.invite(requireUser(req), id(req.params.id)));
+
   /** A new token; the old one stops working and its gateway connections close. */
   app.post<{ Params: { id: string } }>("/api/bots/:id/token", async (req) => {
     const botId = id(req.params.id);

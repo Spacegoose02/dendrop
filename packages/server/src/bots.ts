@@ -6,6 +6,7 @@ import {
   isUsername,
   LIMITS,
   type Bot,
+  type BotInvite,
   type BotInteraction,
   type InteractionResponse,
   type Message,
@@ -241,6 +242,24 @@ export class BotService {
       )
       .all(user.id, user.isSuperAdmin ? 1 : 0, serverId) as unknown as BotRow[];
     return rows.map((r) => this.view(r, false));
+  }
+
+  /**
+   * A bot's invite link: the bot, and the servers `user` could add it to. Only public bots, the
+   * user's own, or (super admins) any; anything else looks like it doesn't exist.
+   */
+  invite(user: UserRecord, botId: number): BotInvite {
+    const r = this.must(botId);
+    if (r.owner_id !== user.id && !r.is_public && !user.isSuperAdmin) throw new HttpError(404, "No such bot");
+    const ids = this.db
+      .prepare("SELECT server_id FROM server_members WHERE user_id = ? ORDER BY joined_at, server_id")
+      .all(user.id) as { server_id: number }[];
+    const servers = user.isKid
+      ? []
+      : ids
+          .filter(({ server_id: sid }) => this.servers.can(sid, user.id, "manageWebhooks") && !this.servers.role(sid, botId) && !this.servers.isBanned(sid, botId))
+          .flatMap(({ server_id: sid }) => this.servers.summary(sid) ?? []);
+    return { bot: this.view(r, false), servers };
   }
 
   /** The bots in a server, each with whether this server lets it read messages. */

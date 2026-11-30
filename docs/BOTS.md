@@ -37,6 +37,15 @@ Server settings → **Bots** → *Make a bot*. It's added to that server and its
 once. *Settings* on the bot sets its picture, description, events address, *reads messages* and
 *public*, shows its signing secret, and makes a new token.
 
+### Invite link
+
+Each bot has a link: `https://<your dendrop>/add-bot/<bot id>`, shown in its *Settings*. Anyone
+who owns a server, or can manage bots in one, opens it to see the bot, who made it, whether it
+asks to read messages, and a list of their servers it isn't in yet; they pick one and tick
+whether it may read messages there. It works for *public* bots, and for your own private bots
+in your own servers. Adding (and later changing what it can do) shows in that server's audit
+log. `GET /api/bots/:id/invite` gives what the page shows.
+
 A bot's picture (PNG, JPEG, GIF or WebP, same size limit as people's) shows next to its messages
 and in member lists. Only its owner can set it: `PUT /api/bots/:id/avatar` with the picture as
 multipart form data, and `DELETE /api/bots/:id/avatar` to take it off.
