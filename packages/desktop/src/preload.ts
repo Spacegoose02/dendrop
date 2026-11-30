@@ -41,6 +41,14 @@ contextBridge.exposeInMainWorld("dendrop", {
     ipcRenderer.on("dd:overlayChat", listener);
     return () => void ipcRenderer.off("dd:overlayChat", listener);
   },
+  /** A notification was clicked: ask takeNotificationOpen what it was about. */
+  onNotificationOpen: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("dd:notificationOpen", listener);
+    return () => void ipcRenderer.off("dd:notificationOpen", listener);
+  },
+  /** What the last clicked notification is about ({conversationId} or {friends}), once; null if nothing. */
+  takeNotificationOpen: () => ipcRenderer.invoke("dd:takeNotificationOpen"),
   onShortcut: (cb: (action: string) => void) => {
     const listener = (_e: unknown, action: string) => cb(action);
     ipcRenderer.on("dd:shortcut", listener);
