@@ -255,7 +255,6 @@ color palettes, and naming. No other app's logos, names, or artwork.
 - **End-to-end encryption for server channels and voice channels.** DM calls are encrypted today; server channels are not yet.
 - **Signed Android release:** the build is ready; it needs the keystore secrets added once.
 - **Checks on real devices:** Android bubbles, Answer and Decline on the Android lock screen, calls with the screen off, and the iPhone app.
-- **Opening the right chat from a PC app notification:** clicking one opens the app but not that conversation yet.
 - **Den Duty help asks** from chat, once Den Duty's API has them.
 - **Other languages.** Everything is English for now.
 

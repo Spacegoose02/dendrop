@@ -69,6 +69,7 @@ import { can } from "./roles.ts";
 import { ExpressionsContext } from "./expressions.tsx";
 import { patchUser, ProfileCard, ProfileContext, ProfileEditorDialog, StatusLine, type ProfileTarget } from "./Profile.tsx";
 import { notificationSettings, setNotificationSettings } from "./notify.tsx";
+import { viewForTarget, watchNotificationClicks } from "./notificationOpen.ts";
 import { closeSearch, openSearch, requestJump, SearchPanel, useSearchOpen } from "./Search.tsx";
 import { playSoundboard } from "./soundboard.ts";
 
@@ -673,6 +674,19 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
 
   /** Your notes to self, once opened: pinned above the list instead of in it. */
   const notes = conversations.find((c) => c.isNotes);
+  // In the PC app, clicking a notification opens the chat, channel or thread it was about.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (popout) return;
+    return watchNotificationClicks((target) => {
+      const v = viewForTarget(target, { conversations: conversationsRef.current, servers: serversRef.current, threads: threadsRef.current });
+      if (v) openRef.current(v);
+    });
+  }, []);
+
   const chats = conversations.filter((c) => !c.isNotes);
 
   const messageFriend = async (user: PublicUser) => {
