@@ -27,8 +27,8 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
   const servers = new ServerRepo(ctx.db, ctx.users);
   /** Open bot gateway connections, to close when a token is reset or the bot deleted. */
   const sockets = new Map<number, Set<WebSocket>>();
-  const disconnect = (botId: number) => {
-    for (const ws of sockets.get(botId) ?? []) ws.close(4401, "The bot's token changed");
+  const disconnect = (botId: number, why = "The bot's token changed") => {
+    for (const ws of sockets.get(botId) ?? []) ws.close(4401, why);
     sockets.delete(botId);
   };
 
@@ -57,6 +57,38 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
       return bot;
     },
   );
+
+  // ---- For super admins -----------------------------------------------------------
+
+  const superAdmin = (req: FastifyRequest): UserRecord => {
+    const me = requireUser(req);
+    if (!me.isSuperAdmin) throw new HttpError(403, "Only a super admin can do that");
+    return me;
+  };
+  const adminView = (me: UserRecord) => ({ settings: bots.settings(), bots: bots.list(me) });
+
+  /** Every bot on this Dendrop, and the switches for them. */
+  app.get("/api/admin/bots", async (req) => adminView(superAdmin(req)));
+
+  /** { publicBots }: whether public bots can be added by anyone who runs a server. */
+  app.put<{ Body: Record<string, unknown> }>("/api/admin/bots", async (req) => {
+    const me = superAdmin(req);
+    bots.saveSettings(req.body ?? {});
+    return adminView(me);
+  });
+
+  /** { on }: suspends a bot on this Dendrop (its token stops working at once), or lets it back. */
+  app.put<{ Params: { id: string }; Body: { on?: unknown } }>("/api/admin/bots/:id/suspended", async (req) => {
+    const me = superAdmin(req);
+    const botId = id(req.params.id);
+    if (typeof req.body?.on !== "boolean") throw new HttpError(400, "on is true or false");
+    bots.setSuspended(botId, req.body.on);
+    if (req.body.on) disconnect(botId, "This bot was suspended");
+    return adminView(me);
+  });
+
+  /** A bot's invite link: the bot, and the servers you could add it to. */
+  app.get<{ Params: { id: string } }>("/api/bots/:id/invite", async (req) => bots.invite(requireUser(req), id(req.params.id)));
 
   /** A new token; the old one stops working and its gateway connections close. */
   app.post<{ Params: { id: string } }>("/api/bots/:id/token", async (req) => {

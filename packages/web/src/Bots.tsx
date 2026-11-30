@@ -1,7 +1,162 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BOT_LIMITS, LIMITS, type Bot, type ChatServer, type Message, type MessageButton, type NewBotToken } from "@dendrop/shared";
+import { BOT_LIMITS, LIMITS, type AdminBots, type Bot, type BotInvite, type ChatServer, type Message, type MessageButton, type NewBotToken } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { Avatar } from "./Avatar.tsx";
+import { Modal } from "./Modal.tsx";
+
+/**
+ * Instance admin, Bots: whether public bots can be added by anyone who runs a server, and every
+ * bot on this Dendrop with a Suspend button.
+ */
+export function AdminBotsSection() {
+  const [view, setView] = useState<AdminBots | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => void api<AdminBots>("/api/admin/bots").then(setView, (err: Error) => setError(err.message)), []);
+  const act = async (fn: () => Promise<AdminBots>) => {
+    setError(null);
+    try {
+      setView(await fn());
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  if (!view) return error ? <p className="error">{error}</p> : null;
+  return (
+    <>
+      <div className="section-label">Bots</div>
+      <div className="signin-switches">
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.settings.publicBots}
+            onChange={(e) => void act(() => api<AdminBots>("/api/admin/bots", { method: "PUT", body: { publicBots: e.target.checked } }))}
+          />
+          <span>
+            <strong>Public bots</strong>
+            <span className="muted small">Anyone who runs a server can add bots their makers marked public. Off: bots only go in their maker's servers (ones already added stay).</span>
+          </span>
+        </label>
+      </div>
+      {error && <p className="error small">{error}</p>}
+      {view.bots.length === 0 && <p className="muted small">No bots yet.</p>}
+      {view.bots.map((b) => (
+        <div key={b.id} className="member-row">
+          <Avatar name={b.displayName} src={b.avatar} size={32} />
+          <span className="nav-text">
+            <span className="ellipsis">
+              {b.displayName} <span className="bot-tag">bot</span> {b.suspended && <span className="muted small">· suspended</span>}
+            </span>
+            <span className="muted small">
+              @{b.username} · by {b.owner?.displayName ?? "someone"} · {b.serverCount} {b.serverCount === 1 ? "server" : "servers"}
+              {b.isPublic ? " · public" : ""}
+              {b.readsMessages ? " · asks to read messages" : ""}
+            </span>
+          </span>
+          <button
+            className={`ghost small ${b.suspended ? "" : "danger"}`}
+            onClick={() => {
+              if (b.suspended || confirm(`Suspend ${b.displayName}? Its token stops working right away and it can't be added anywhere until you let it back.`)) {
+                void act(() => api<AdminBots>(`/api/admin/bots/${b.id}/suspended`, { method: "PUT", body: { on: !b.suspended } }));
+              }
+            }}
+          >
+            {b.suspended ? "Let back" : "Suspend"}
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** A bot's invite link. Opening it shows AddBotDialog. */
+export const botInviteLink = (botId: number) => `${location.origin}/add-bot/${botId}`;
+
+/**
+ * Opened from a bot's invite link (/add-bot/:id): who made the bot, what it asks for, and a
+ * server to add it to, from the ones you can manage bots in.
+ */
+export function AddBotDialog({ botId, onClose, onAdded }: { botId: number; onClose: () => void; onAdded: (serverId: number) => void }) {
+  const [invite, setInvite] = useState<BotInvite | null>(null);
+  const [serverId, setServerId] = useState<number | null>(null);
+  const [reads, setReads] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<BotInvite>(`/api/bots/${botId}/invite`).then(
+      (inv) => {
+        setInvite(inv);
+        setServerId(inv.servers[0]?.id ?? null);
+      },
+      (err: Error) => setError(err.message),
+    );
+  }, [botId]);
+
+  const add = async () => {
+    if (!invite || serverId === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/servers/${serverId}/bots`, { body: { botId, readsMessages: invite.bot.readsMessages && reads } });
+      onAdded(serverId);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bot = invite?.bot;
+  return (
+    <Modal title={bot ? `Add ${bot.displayName} to a server` : "Add a bot"} onClose={onClose}>
+      {error && <p className="error">{error}</p>}
+      {!invite && !error && <p className="muted">Looking up the bot…</p>}
+      {bot && (
+        <div className="add-bot">
+          <div className="member-row">
+            <Avatar name={bot.displayName} src={bot.avatar} size={48} />
+            <span className="nav-text">
+              <span className="ellipsis">
+                {bot.displayName} <span className="bot-tag">bot</span>
+              </span>
+              <span className="muted small">
+                @{bot.username} · made by {bot.owner?.displayName ?? "someone"} · in {bot.serverCount} {bot.serverCount === 1 ? "server" : "servers"}
+              </span>
+            </span>
+          </div>
+          {bot.description && <p>{bot.description}</p>}
+          <p className="muted small">
+            It joins as a plain member: it can post and add buttons in channels it can see, never in DMs or encrypted chats, and you can remove it any time.
+          </p>
+          {invite.servers.length === 0 ? (
+            <p className="muted">There's no server you can add it to. You need to own or manage bots in a server it isn't in yet.</p>
+          ) : (
+            <>
+              <label>
+                Server
+                <select value={serverId ?? ""} onChange={(e) => setServerId(Number(e.target.value))}>
+                  {invite.servers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {bot.readsMessages && (
+                <label className="check bot-ask">
+                  <input type="checkbox" checked={reads} onChange={(e) => setReads(e.target.checked)} />
+                  It asks to read messages. Let it read everything said in the channels it can see there
+                </label>
+              )}
+              <button className="primary wide" disabled={busy || serverId === null} onClick={() => void add()}>
+                Add to server
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 interface ServerBots {
   bots: Bot[];
@@ -167,7 +322,7 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
             {bot.displayName} <span className="bot-tag">bot</span> {bot.readsMessages && bot.readsHere && <span className="muted small">· reads messages here</span>}
           </span>
           <span className="muted small">
-            @{bot.username} · by {bot.owner?.displayName ?? "someone"} · {bot.online ? "running" : "not connected"}
+            @{bot.username} · by {bot.owner?.displayName ?? "someone"} · {bot.suspended ? "suspended by a super admin" : bot.online ? "running" : "not connected"}
             {bot.lastSeenAt ? ` · last seen ${when(bot.lastSeenAt)}` : ""}
           </span>
         </span>
@@ -231,6 +386,10 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
               onChange={(e) => setEventsUrl(e.target.value)}
               onBlur={() => eventsUrl !== (bot.eventsUrl ?? "") && void patch({ eventsUrl: eventsUrl.trim() || null })}
             />
+          </label>
+          <label>
+            Invite link <span className="muted small">({bot.isPublic ? "anyone who runs a server here can add it with this" : "for your own servers; make it public to share it"})</span>
+            <input readOnly value={botInviteLink(bot.id)} onFocus={(e) => e.target.select()} />
           </label>
           {bot.signingSecret && (
             <label>

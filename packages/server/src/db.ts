@@ -979,6 +979,11 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE server_members ADD COLUMN bot_reads INTEGER NOT NULL DEFAULT 0;
   UPDATE server_members SET bot_reads = 1 WHERE user_id IN (SELECT user_id FROM bots WHERE reads_messages = 1);
   `,
+  `
+  -- A super admin can suspend a bot on this Dendrop: its token stops working and it can't be
+  -- added anywhere until they let it back. It stays in its servers, so letting it back is undo.
+  ALTER TABLE bots ADD COLUMN suspended_at TEXT;
+  `,
 ];
 
 export function now(): string {

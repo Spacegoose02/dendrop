@@ -1694,3 +1694,25 @@ select {
   background: var(--dd-bg-input);
   color: var(--dd-text);
 }
+
+/* A bot's invite link: who it is, what it asks for, and which server to add it to. */
+.add-bot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.add-bot label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.add-bot label.bot-ask {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.add-bot label.bot-ask input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}

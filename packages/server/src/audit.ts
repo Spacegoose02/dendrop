@@ -213,7 +213,13 @@ const RULES: Record<string, Rule> = {
   "PATCH /api/servers/:id/webhooks/:hookId": (p, b, _r, db) => ({ serverId: s(p), action: "webhook.update", targetName: nameOf(db, "webhooks", p.hookId), details: keys(b) }),
   "POST /api/servers/:id/webhooks/:hookId/reset": (p, _b, _r, db) => ({ serverId: s(p), action: "webhook.reset", targetName: nameOf(db, "webhooks", p.hookId) }),
   "DELETE /api/servers/:id/webhooks/:hookId": (p, _b, _r, db) => ({ serverId: s(p), action: "webhook.delete", targetName: nameOf(db, "webhooks", p.hookId) }),
-  "POST /api/servers/:id/bots": (p, b) => ({ serverId: s(p), action: "bot.add", targetUserId: num(b.botId) }),
+  "POST /api/servers/:id/bots": (p, b) => ({ serverId: s(p), action: "bot.add", targetUserId: num(b.botId), details: b.readsMessages === true ? "can read messages" : "" }),
+  "PATCH /api/servers/:id/bots/:botId": (p, b) => ({
+    serverId: s(p),
+    action: "bot.access",
+    targetUserId: num(p.botId),
+    details: b.readsMessages === true ? "can read messages" : b.readsMessages === false ? "can't read messages" : "",
+  }),
   "DELETE /api/servers/:id/bots/:botId": (p) => ({ serverId: s(p), action: "bot.remove", targetUserId: num(p.botId) }),
   "POST /api/servers/:id/events": (p, b) => ({ serverId: s(p), action: "event.create", targetName: str(b.name) }),
   "PATCH /api/events/:eventId": (p, b, _r, db) => {
@@ -239,6 +245,15 @@ const RULES: Record<string, Rule> = {
       .map(([k, v]) => `${k} ${v ? "on" : "off"}`)
       .join(", "),
   }),
+  "PUT /api/admin/bots": (_p, b) => ({
+    serverId: null,
+    action: "bots.update",
+    details: Object.entries(b)
+      .filter(([, v]) => typeof v === "boolean")
+      .map(([k, v]) => `${k} ${v ? "on" : "off"}`)
+      .join(", "),
+  }),
+  "PUT /api/admin/bots/:id/suspended": (p, b) => (typeof b.on === "boolean" ? { serverId: null, action: b.on ? "bot.suspend" : "bot.unsuspend", targetUserId: num(p.id) } : null),
   "PUT /api/admin/accounts/:id/password": (p) => ({ serverId: null, action: "account.password", targetUserId: num(p.id) }),
   "PUT /api/admin/accounts/:id/signins/:provider": (p, b) => ({
     serverId: null,
