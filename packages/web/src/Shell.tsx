@@ -58,6 +58,7 @@ import { SignInMoveDialog } from "./SignIns.tsx";
 import { EncryptionDialog, type EncryptionMode } from "./EncryptionDialog.tsx";
 import { useVoiceKeybinds } from "./keybinds.ts";
 import { keyring, loadIdentity, reveal, type Identity } from "./e2ee.ts";
+import { keepMessages, setMessageStoreOwner } from "./messageStore.ts";
 import { conversationTitle, upsert, type History } from "./util.ts";
 import { AdminDialog } from "./Admin.tsx";
 import { loadBlocked, setBlocked } from "./Safety.tsx";
@@ -111,6 +112,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return b && b.me.id === initialMe.id ? b : null;
   });
   const [me, setMe] = useState(initialMe);
+  setMessageStoreOwner(me.id);
   // The server's answer to "who am I" arrives after a start from saved data: take it in.
   const firstMe = useRef(initialMe);
   useEffect(() => {
@@ -417,6 +419,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           break;
         case "message.created": {
           const m = e.message;
+          void keepMessages([m]);
           feedOverlayMessage(m);
           const revealed = reveal(m);
           void revealed.then((shown) =>
@@ -467,6 +470,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           break;
         case "message.updated": {
           const m = e.message;
+          void keepMessages([m]);
           void reveal(m).then((shown) =>
             setHistories((h) => {
               const cur = h[m.conversationId];

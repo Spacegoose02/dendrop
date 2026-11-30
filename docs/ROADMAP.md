@@ -195,6 +195,7 @@ color palettes, and naming. No other app's logos, names, or artwork.
 | Features | Message read receipts | 1 | Done |
 | Features | Unread counts, mark as unread and mark all as read | 1 | Done ([UNREAD-AND-PRESENCE.md](UNREAD-AND-PRESENCE.md)) |
 | Features | Do Not Disturb and invisible | 1 | Done ([UNREAD-AND-PRESENCE.md](UNREAD-AND-PRESENCE.md)) |
+| Features | Messages on this device | 1 | Done: the newest 300 messages of each chat kept on the device, sealed with a device key, so chats open at once and read offline; on in the apps, a switch in browsers ([SAFETY.md](SAFETY.md)) |
 | Features | Message search | 3 | Done: full-text search of channels and plain DMs on the server; encrypted chats searched on the device ([MESSAGES.md](MESSAGES.md)) |
 | Features | Replies, @mentions and keyword alerts | 3 | Done: replies with a ping switch, @name and @everyone (a server permission), per-chat and per-server notification settings, keyword alerts (matched on the device in encrypted chats), and a mentions inbox ([MESSAGES.md](MESSAGES.md), [INBOX-AND-FOLDERS.md](INBOX-AND-FOLDERS.md)) |
 | Features | Forwarding and saved messages | 3 | Done ([INBOX-AND-FOLDERS.md](INBOX-AND-FOLDERS.md)) |
