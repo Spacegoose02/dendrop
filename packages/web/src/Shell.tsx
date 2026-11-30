@@ -37,7 +37,7 @@ import { ForwardDialog, InboxPanel, setSaved, startForward, useForwarding, type 
 import { startWebPush } from "./webpush.ts";
 import { channelTitle } from "./channels.ts";
 import { EventReminderCard, EventsDialog } from "./Events.tsx";
-import { BOT_REPLY_EVENT, type BotReplyDetail } from "./Bots.tsx";
+import { AddBotDialog, BOT_REPLY_EVENT, type BotReplyDetail } from "./Bots.tsx";
 import { Chat, type ChannelInfo } from "./Chat.tsx";
 import { canPinIn, ForumView, PinsDialog, runsThreads, ThreadActions } from "./Threads.tsx";
 import { excerptOf, ReminderTray, type FiredReminder } from "./Fun.tsx";
@@ -58,6 +58,7 @@ import { SignInMoveDialog } from "./SignIns.tsx";
 import { EncryptionDialog, type EncryptionMode } from "./EncryptionDialog.tsx";
 import { useVoiceKeybinds } from "./keybinds.ts";
 import { keyring, loadIdentity, reveal, type Identity } from "./e2ee.ts";
+import { keepMessages, setMessageStoreOwner } from "./messageStore.ts";
 import { conversationTitle, upsert, type History } from "./util.ts";
 import { AdminDialog } from "./Admin.tsx";
 import { loadBlocked, setBlocked } from "./Safety.tsx";
@@ -69,6 +70,7 @@ import { can } from "./roles.ts";
 import { ExpressionsContext } from "./expressions.tsx";
 import { patchUser, ProfileCard, ProfileContext, ProfileEditorDialog, StatusLine, type ProfileTarget } from "./Profile.tsx";
 import { notificationSettings, setNotificationSettings } from "./notify.tsx";
+import { viewForTarget, watchNotificationClicks } from "./notificationOpen.ts";
 import { closeSearch, openSearch, requestJump, SearchPanel, useSearchOpen } from "./Search.tsx";
 import { playSoundboard } from "./soundboard.ts";
 
@@ -91,7 +93,9 @@ type ServerDialog =
   | { kind: "welcome"; serverId: number }
   | { kind: "admin" }
   | { kind: "events"; serverId: number }
-  | { kind: "link"; code: string };
+  | { kind: "link"; code: string }
+  /** Opened from a bot's invite link: …/add-bot/ID. */
+  | { kind: "bot"; botId: number };
 
 /** The conversation behind a view, if it shows one. */
 const viewConversation = (v: View, servers: ChatServer[]): number | null => {
@@ -111,6 +115,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return b && b.me.id === initialMe.id ? b : null;
   });
   const [me, setMe] = useState(initialMe);
+  setMessageStoreOwner(me.id);
   // The server's answer to "who am I" arrives after a start from saved data: take it in.
   const firstMe = useRef(initialMe);
   useEffect(() => {
@@ -199,9 +204,11 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
   const [serverDialog, setServerDialog] = useState<ServerDialog | null>(() => {
     // Opened from an invite link: …/invite/CODE.
     const m = /^\/invite\/([A-Za-z0-9_-]{8,32})\/?$/.exec(location.pathname);
-    if (!m) return null;
+    // Or a bot's: …/add-bot/ID.
+    const b = /^\/add-bot\/(\d{1,12})\/?$/.exec(location.pathname);
+    if (!m && !b) return null;
     history.replaceState(null, "", "/");
-    return { kind: "link", code: m[1]! };
+    return m ? { kind: "link", code: m[1]! } : { kind: "bot", botId: Number(b![1]) };
   });
   /** Threads and forum posts seen so far, by id, kept live by the gateway. */
   const [threads, setThreads] = useState<Record<number, Thread>>({});
@@ -417,6 +424,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           break;
         case "message.created": {
           const m = e.message;
+          void keepMessages([m]);
           feedOverlayMessage(m);
           const revealed = reveal(m);
           void revealed.then((shown) =>
@@ -467,6 +475,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           break;
         case "message.updated": {
           const m = e.message;
+          void keepMessages([m]);
           void reveal(m).then((shown) =>
             setHistories((h) => {
               const cur = h[m.conversationId];
@@ -673,6 +682,19 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
 
   /** Your notes to self, once opened: pinned above the list instead of in it. */
   const notes = conversations.find((c) => c.isNotes);
+  // In the PC app, clicking a notification opens the chat, channel or thread it was about.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (popout) return;
+    return watchNotificationClicks((target) => {
+      const v = viewForTarget(target, { conversations: conversationsRef.current, servers: serversRef.current, threads: threadsRef.current });
+      if (v) openRef.current(v);
+    });
+  }, []);
+
   const chats = conversations.filter((c) => !c.isNotes);
 
   const messageFriend = async (user: PublicUser) => {
@@ -716,6 +738,24 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return () => window.removeEventListener("dendrop:voice-move", onMove);
   });
 
+  /**
+   * A call's media key comes from the conversation key, which the first message normally makes.
+   * Calling before anyone has written would leave the call unencrypted, so make the key now
+   * when everyone in the chat has encryption on (or a new version when someone has reset).
+   */
+  const keyForCall = async (conversationId: number) => {
+    const c = conversations.find((x) => x.id === conversationId);
+    if (!c || !keyring.identity) return;
+    try {
+      const version = await keyring.forSending(c);
+      if (version !== null && c.e2ee?.version !== version) {
+        setConversations((cs) => cs.map((x) => (x.id === conversationId ? { ...x, e2ee: { version, missing: [] } } : x)));
+      }
+    } catch {
+      // The call panel says why an encrypted call can't start.
+    }
+  };
+
   const startCall = async (conversationId: number, video: boolean) => {
     if (inVoice) {
       if (!confirm("Leave the voice channel and join this call?")) return;
@@ -728,6 +768,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     }
     setCallError(null);
     try {
+      await keyForCall(conversationId);
       const j = await api<CallJoin>(`/api/conversations/${conversationId}/call`, { body: { video } });
       // Whoever answers with video starts with their camera on, like the caller.
       setInCall({ ...j, call: { ...j.call, video, startedBy: video ? me.id : j.call.startedBy } });
@@ -1467,6 +1508,17 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           onJoined={(sv) => {
             setServerDialog(null);
             openServer(sv);
+          }}
+        />
+      )}
+      {serverDialog?.kind === "bot" && !encryptionDialog && (
+        <AddBotDialog
+          botId={serverDialog.botId}
+          onClose={() => setServerDialog(null)}
+          onAdded={(serverId) => {
+            setServerDialog(null);
+            const sv = serversRef.current.find((x) => x.id === serverId);
+            if (sv) openServer(sv);
           }}
         />
       )}

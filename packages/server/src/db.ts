@@ -980,6 +980,11 @@ export const MIGRATIONS: string[] = [
   UPDATE server_members SET bot_reads = 1 WHERE user_id IN (SELECT user_id FROM bots WHERE reads_messages = 1);
   `,
   `
+  -- A super admin can suspend a bot on this Dendrop: its token stops working and it can't be
+  -- added anywhere until they let it back. It stays in its servers, so letting it back is undo.
+  ALTER TABLE bots ADD COLUMN suspended_at TEXT;
+  `,
+  `
   -- Disappearing messages: a chat's timer (seconds, or NULL for off), and when each message
   -- sent under it is deleted for everyone.
   ALTER TABLE conversations ADD COLUMN disappear_after INTEGER;

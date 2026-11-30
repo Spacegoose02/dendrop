@@ -25,17 +25,40 @@ messages later, or hear clicks.
   in the Bots tab, and can take it back any time. A bot added before it asked doesn't start
   reading there until the server allows it.
 - **Same rules as everyone.** Its messages go through the server's automod, and it can post
-  30 times a minute. Kids can click buttons only during their allowed hours, and people timed
+  30 times a minute in each server (300 a minute across all of them). Kids can click buttons only during their allowed hours, and people timed
   out can't click. A reply to a kid's click that trips their family filter isn't shown.
 - **Tokens are secret.** Only a hash is stored; the token is shown once, and *New token* closes
   the old one's connections at once. Deleting a bot takes it out of every server; its messages
   stay.
+
+## For super admins
+
+Instance admin → **Bots** lists every bot on this Dendrop, with who made it, how many servers
+it's in, and whether it's public or asks to read messages.
+
+- **Public bots** (on by default): anyone who runs a server can add bots marked *public*. Off,
+  bots only go in their maker's servers; ones already added stay.
+- **Suspend** a bot: its token stops working at once (gateway connections close), it gets no
+  events, its buttons say it isn't running, and it can't be added anywhere. It stays in its
+  servers, so **Let back** undoes it. Both show in the instance audit log.
+
+API: `GET /api/admin/bots`, `PUT /api/admin/bots` `{ publicBots }`,
+`PUT /api/admin/bots/:id/suspended` `{ on }`.
 
 ## Making one
 
 Server settings → **Bots** → *Make a bot*. It's added to that server and its token is shown
 once. *Settings* on the bot sets its picture, description, events address, *reads messages* and
 *public*, shows its signing secret, and makes a new token.
+
+### Invite link
+
+Each bot has a link: `https://<your dendrop>/add-bot/<bot id>`, shown in its *Settings*. Anyone
+who owns a server, or can manage bots in one, opens it to see the bot, who made it, whether it
+asks to read messages, and a list of their servers it isn't in yet; they pick one and tick
+whether it may read messages there. It works for *public* bots, and for your own private bots
+in your own servers. Adding (and later changing what it can do) shows in that server's audit
+log. `GET /api/bots/:id/invite` gives what the page shows.
 
 A bot's picture (PNG, JPEG, GIF or WebP, same size limit as people's) shows next to its messages
 and in member lists. Only its owner can set it: `PUT /api/bots/:id/avatar` with the picture as

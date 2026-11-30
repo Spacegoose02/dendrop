@@ -57,6 +57,7 @@ import { useRackyAddress } from "./RackySettings.tsx";
 import { clearJump, openSearch, requestJump, useJumpTarget } from "./Search.tsx";
 import { DisappearingMenu } from "./Disappearing.tsx";
 import { disappearLabel, hasDisappeared, useDisappearClock } from "./disappear.ts";
+import { keepMessages, keptMessages } from "./messageStore.ts";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -245,15 +246,31 @@ export function Chat({
   const others = conversation.members.filter((m) => m.id !== me.id);
   const title = conversationTitle(conversation, me.id);
 
-  // First load of this conversation.
+  // First load of this conversation: what this device kept shows straight away (and offline),
+  // then the server's page replaces it.
   useEffect(() => {
     if (history) return;
+    let fromServer = false;
+    let showedKept = false;
+    void keptMessages(conversation.id, LIMITS.pageSize).then(async (kept) => {
+      if (kept.length === 0 || fromServer) return;
+      const messages = await Promise.all(kept.map(reveal));
+      if (fromServer) return;
+      showedKept = true;
+      setHistory((h) => h ?? { messages, hasMore: true });
+    });
     api<Message[]>(`/api/conversations/${conversation.id}/messages`)
       .then(async (raw) => {
+        fromServer = true;
+        void keepMessages(raw);
         const messages = await Promise.all(raw.map(reveal));
+        if (raw.some((m) => m.keyVersion)) keyring.keepKnown(conversation.id);
         setHistory(() => ({ messages, hasMore: raw.length >= LIMITS.pageSize }));
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => {
+        // Offline with kept messages showing: keep showing them.
+        if (!showedKept) setError(err.message);
+      });
   }, [conversation.id, history, setHistory]);
 
   useEffect(() => inputRef.current?.focus(), [conversation.id]);
@@ -353,6 +370,7 @@ export function Chat({
     const before = el.scrollHeight;
     try {
       const raw = await api<Message[]>(`/api/conversations/${conversation.id}/messages?before=${first.id}`);
+      void keepMessages(raw);
       const older = await Promise.all(raw.map(reveal));
       setHistory((h) => ({ messages: [...older, ...(h?.messages ?? [])], hasMore: raw.length >= LIMITS.pageSize }));
       requestAnimationFrame(() => {

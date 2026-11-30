@@ -17,6 +17,8 @@ matches the server and nothing in the web client is forked.
   turn on *Show who messages are from*. The page's own `Notification` API is blocked so the
   web client can't show message text by accident. Bursts in one chat notify once per 15 seconds,
   and the tray icon, taskbar overlay (Windows) and launcher badge (Linux) show unread messages.
+  Clicking a notification opens the chat, channel or thread it's about (a friend request opens
+  Friends), even when the window was closed to the tray.
 - **Tray.** Closing the window keeps Dendrop in the tray. Right-click the raccoon for:
   open, open when this PC starts, keep running when closed, message notifications,
   show who messages are from, install updates automatically, change server, check for updates, quit.
@@ -64,7 +66,3 @@ npm run dist:linux -w @dendrop/desktop   # Dendrop-x.y.z-linux-x86_64.AppImage a
 Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds both on GitHub, writes
 `SHA256SUMS` and attaches everything to a release. The builds aren't code-signed, so Windows
 SmartScreen asks once ("More info", "Run anyway").
-
-## Not done yet
-
-- Opening the right conversation when you click a notification needs routes in the web client.

@@ -296,8 +296,31 @@ async function onGatewayEvent(event: ServerEvent, meId: number): Promise<void> {
   if (event.type === "message.created") setUnread(unread + 1);
   if (!throttle.allow(String(content.conversationId ?? content.body)) || !Notification.isSupported()) return;
   const n = new Notification({ title: content.title, body: content.body, icon: asset("icon.png") });
-  n.on("click", showWindow);
+  const target = content.conversationId !== undefined ? { conversationId: content.conversationId } : { friends: true as const };
+  // Kept until it's clicked or closed: on Windows a notification that's been garbage collected
+  // no longer hears its click.
+  shown.add(n);
+  n.on("click", () => {
+    shown.delete(n);
+    openFromNotification(target);
+  });
+  n.on("close", () => shown.delete(n));
   n.show();
+}
+
+/** Notifications still on screen or in the notification center (see onGatewayEvent). */
+const shown = new Set<Electron.Notification>();
+/** What the last clicked notification was about, until the page takes it. */
+let notificationTarget: { conversationId: number } | { friends: true } | null = null;
+
+/**
+ * Brings the window up and tells the page what to open. The page asks for it (dd:takeNotificationOpen)
+ * when told, and once when it starts, since a click can be what opens the window.
+ */
+function openFromNotification(target: { conversationId: number } | { friends: true }): void {
+  notificationTarget = target;
+  showWindow();
+  if (win && !win.isDestroyed()) win.webContents.send("dd:notificationOpen");
 }
 
 function setUnread(count: number): void {
@@ -744,6 +767,14 @@ function registerIpc(): void {
     return setBackgroundPtt(cleanCombo(combo), (held) => {
       if (!sender.isDestroyed()) sender.send("dd:ptt", held);
     });
+  });
+  ipcMain.handle("dd:takeNotificationOpen", (e) => {
+    fromServer(e);
+    // Only the main window's page opens it; pop-outs and the overlay leave it alone.
+    if (!win || e.sender !== win.webContents) return null;
+    const t = notificationTarget;
+    notificationTarget = null;
+    return t;
   });
   ipcMain.handle("dd:setShortcuts", (e, wanted: unknown) => {
     fromServer(e);

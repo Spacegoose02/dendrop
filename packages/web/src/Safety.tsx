@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { KEEP_PER_CHAT, keepingMessages, setKeepingMessages } from "./messageStore.ts";
 import { REPORT_REASONS, type Me, type PublicUser, type Report, type ReportReason } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { Avatar } from "./Avatar.tsx";
@@ -238,6 +239,7 @@ export function ReportsList({ serverId, onDeleteMessage }: { serverId: number | 
 
 /** Settings: download your data, and delete your account. */
 export function YourDataSection({ me, onDeleted }: { me: Me; onDeleted: () => void }) {
+  const [keeping, setKeeping] = useState(keepingMessages);
   const [deleting, setDeleting] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -257,6 +259,25 @@ export function YourDataSection({ me, onDeleted }: { me: Me; onDeleted: () => vo
       <a className="button" href="/api/me/export" download>
         Download my data
       </a>
+      <h3>Messages on this device</h3>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={keeping}
+          onChange={(e) => {
+            const on = e.target.checked;
+            setKeeping(on);
+            void setKeepingMessages(on);
+          }}
+        />
+        <span>
+          <strong>Keep messages on this device</strong>
+          <span className="muted small">
+            The newest {KEEP_PER_CHAT} messages of each chat stay here, locked with a key that never leaves this device, so chats open at once and you can
+            read them offline. Encrypted chats stay encrypted. Turning this off, or signing out, deletes them. Leave it off on a computer you share.
+          </span>
+        </span>
+      </label>
       {!me.isKid && (
         <>
           <h3>Delete account</h3>

@@ -1603,8 +1603,31 @@ export interface Bot {
   online: boolean;
   /** How many servers it's in. */
   serverCount: number;
+  /** A super admin suspended it on this Dendrop: its token doesn't work and it can't be added. */
+  suspended: boolean;
   createdAt: string;
   lastSeenAt: string | null;
+}
+
+/**
+ * What a bot's invite link (/add-bot/:id) shows: the bot, and the servers you could add it to
+ * (ones where you can manage bots and it isn't in yet). Public bots, or your own.
+ */
+export interface BotInvite {
+  bot: Bot;
+  servers: ChatServerSummary[];
+}
+
+/** The super admin's switches for bots on this Dendrop. */
+export interface BotSettings {
+  /** Public bots can be added by anyone who runs a server. Off: only to their maker's servers. */
+  publicBots: boolean;
+}
+
+/** The super admin's view of bots: the switches, and every bot on this Dendrop. */
+export interface AdminBots {
+  settings: BotSettings;
+  bots: Bot[];
 }
 
 /** A bot just made, or given a new token: the only time the token is shown. */
@@ -1641,8 +1664,10 @@ export interface InteractionResponse {
 export const BOT_EVENT_TYPES = ["ready", "message.created", "message.updated", "server.updated", "server.removed", "interaction.created"] as const;
 
 export const BOT_LIMITS = {
-  /** Messages (and edits) a bot can post per minute. */
+  /** Messages (and edits) a bot can post per minute in each server, so one busy server can't use up the rest. */
   perMinute: 30,
+  /** Messages (and edits) a bot can post per minute in all its servers together. */
+  perMinuteTotal: 300,
   buttons: 5,
   buttonLabel: 40,
   buttonId: 64,
@@ -2217,6 +2242,10 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "webhook.delete": "deleted a webhook",
   "bot.add": "added a bot",
   "bot.remove": "removed a bot",
+  "bot.access": "changed what a bot can do",
+  "bots.update": "changed the bot switches",
+  "bot.suspend": "suspended a bot",
+  "bot.unsuspend": "let a suspended bot back",
   "event.create": "scheduled an event",
   "event.update": "changed an event",
   "event.delete": "cancelled an event",
