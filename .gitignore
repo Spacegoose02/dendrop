@@ -5,3 +5,5 @@ dist/
 data/
 packages/desktop/release/
 packages/desktop/dist-test/
+packages/e2e/test-results/
+packages/e2e/playwright-report/

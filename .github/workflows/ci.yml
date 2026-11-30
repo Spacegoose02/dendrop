@@ -29,3 +29,34 @@ jobs:
       - run: docker build -t dendrop-smoke .
       # Starts it as root and as Unraid's 99:100 and waits for /api/health.
       - run: sh scripts/docker-smoke.sh dendrop-smoke
+
+  browser:
+    # Real Chrome against a real server: sign-in, DMs, encrypted DMs and an encrypted call.
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # The same LiveKit the Docker image ships (Dockerfile), for the call test.
+      LIVEKIT_VERSION: "1.9.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Download LiveKit
+        run: |
+          mkdir -p "$RUNNER_TEMP/livekit"
+          curl -fsSL "https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION}_linux_amd64.tar.gz" | tar xz -C "$RUNNER_TEMP/livekit"
+          echo "DENDROP_LIVEKIT_BIN=$RUNNER_TEMP/livekit/livekit-server" >> "$GITHUB_ENV"
+      # The runner's Google Chrome; no Playwright browser download needed.
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            packages/e2e/playwright-report/
+            packages/e2e/test-results/
+          retention-days: 7
