@@ -29,6 +29,7 @@ import type { EncryptionMode } from "./EncryptionDialog.tsx";
 import { disableWebPush, enableWebPush, webPushState, type WebPushState } from "./webpush.ts";
 import "./settings.css";
 import { UsernameSetting } from "./Username.tsx";
+import { RackySection } from "./RackySettings.tsx";
 
 /** The gear button and the full-page settings screen it opens: a menu of pages on the left (your account, then the app), one page on the right. */
 type KeyState = "loading" | "off" | "locked" | "on";
@@ -101,7 +102,7 @@ export function SettingsButton({
   );
 }
 
-type PageId = "account" | "profile" | "signin" | "encryption" | "blocked" | "family" | "notifications" | "voice" | "theme" | "icon" | "data";
+type PageId = "account" | "profile" | "signin" | "encryption" | "blocked" | "family" | "notifications" | "voice" | "theme" | "icon" | "racky" | "data";
 
 /** The left-hand menu, in groups. The names match what other screens call them ("Settings → Sign-in"). */
 const MENU: { group: string; pages: { id: PageId; label: string; icon: string }[] }[] = [
@@ -123,6 +124,7 @@ const MENU: { group: string; pages: { id: PageId; label: string; icon: string }[
       { id: "voice", label: "Voice and audio", icon: "🎙️" },
       { id: "theme", label: "Theme", icon: "🎨" },
       { id: "icon", label: "App icon", icon: "🖼️" },
+      { id: "racky", label: "Racky", icon: "🗒️" },
     ],
   },
   { group: "Data", pages: [{ id: "data", label: "Your data", icon: "📦" }] },
@@ -301,6 +303,8 @@ function SettingsPage({
       return <ThemeSection />;
     case "icon":
       return <AppIconSection />;
+    case "racky":
+      return <RackySection me={me} />;
     case "data":
       return <YourDataSection me={me} onDeleted={onDeleted} />;
   }
