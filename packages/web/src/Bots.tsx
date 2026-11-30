@@ -61,8 +61,8 @@ export function BotsTab({ server }: { server: ChatServer }) {
     <div className="server-settings">
       <p className="muted small">
         A bot is an account a program uses to post here, with buttons people can click (approve a chore, answer a question). Bots only live in server
-        channels: they can't be friends, so they never see DMs or encrypted chats. Unless its owner turns on <em>reads messages</em>, a bot only hears
-        about clicks on its own buttons.
+        channels: they can't be friends, so they never see DMs or encrypted chats. A bot only gets the text of what people say here when it asks to
+        read messages and you allow it below; otherwise it only hears about clicks on its own buttons.
       </p>
       {error && <p className="error">{error}</p>}
 
@@ -91,21 +91,7 @@ export function BotsTab({ server }: { server: ChatServer }) {
         <>
           <h4>Add a bot</h4>
           {data.addable.map((b) => (
-            <div key={b.id} className="member-row">
-              <Avatar name={b.displayName} src={b.avatar} size={32} />
-              <span className="nav-text">
-                <span className="ellipsis">
-                  {b.displayName} <span className="bot-tag">bot</span>
-                </span>
-                <span className="muted small">
-                  @{b.username} · by {b.owner?.displayName ?? "someone"}
-                  {b.description ? ` · ${b.description}` : ""}
-                </span>
-              </span>
-              <button className="primary small-button" onClick={() => void run(() => api(`/api/servers/${server.id}/bots`, { body: { botId: b.id } }))}>
-                Add
-              </button>
-            </div>
+            <AddableBot key={b.id} bot={b} add={(readsMessages) => run(() => api(`/api/servers/${server.id}/bots`, { body: { botId: b.id, readsMessages } }))} />
           ))}
         </>
       )}
@@ -121,6 +107,36 @@ export function BotsTab({ server }: { server: ChatServer }) {
             </button>
           </form>
         </>
+      )}
+    </div>
+  );
+}
+
+/** A bot you could add, with what it asks for. Reading messages is only allowed if you tick it. */
+function AddableBot({ bot, add }: { bot: Bot; add: (readsMessages: boolean) => Promise<void> }) {
+  const [reads, setReads] = useState(false);
+  return (
+    <div className="bot-row">
+      <div className="member-row">
+        <Avatar name={bot.displayName} src={bot.avatar} size={32} />
+        <span className="nav-text">
+          <span className="ellipsis">
+            {bot.displayName} <span className="bot-tag">bot</span>
+          </span>
+          <span className="muted small">
+            @{bot.username} · by {bot.owner?.displayName ?? "someone"}
+            {bot.description ? ` · ${bot.description}` : ""}
+          </span>
+        </span>
+        <button className="primary small-button" onClick={() => void add(bot.readsMessages && reads)}>
+          Add
+        </button>
+      </div>
+      {bot.readsMessages && (
+        <label className="check bot-ask">
+          <input type="checkbox" checked={reads} onChange={(e) => setReads(e.target.checked)} />
+          It asks to read messages. Let it read everything said in the channels it can see here
+        </label>
       )}
     </div>
   );
@@ -148,7 +164,7 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
         <Avatar name={bot.displayName} src={bot.avatar} size={32} />
         <span className="nav-text">
           <span className="ellipsis">
-            {bot.displayName} <span className="bot-tag">bot</span> {bot.readsMessages && <span className="muted small">· reads messages</span>}
+            {bot.displayName} <span className="bot-tag">bot</span> {bot.readsMessages && bot.readsHere && <span className="muted small">· reads messages here</span>}
           </span>
           <span className="muted small">
             @{bot.username} · by {bot.owner?.displayName ?? "someone"} · {bot.online ? "running" : "not connected"}
@@ -169,6 +185,16 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
           Remove
         </button>
       </div>
+      {bot.readsMessages && (
+        <label className="check bot-ask">
+          <input
+            type="checkbox"
+            checked={!!bot.readsHere}
+            onChange={(e) => void run(() => api(`/api/servers/${server.id}/bots/${bot.id}`, { method: "PATCH", body: { readsMessages: e.target.checked } }))}
+          />
+          It asks to read messages. Let it read everything said in the channels it can see here
+        </label>
+      )}
       {open && mine && (
         <div className="bot-settings">
           <div className="bot-picture">
@@ -214,7 +240,7 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
           )}
           <label className="check">
             <input type="checkbox" checked={bot.readsMessages} onChange={(e) => void patch({ readsMessages: e.target.checked })} />
-            Reads messages: gets the text of everything said in channels it can see
+            Asks to read messages: each server it's in decides whether to allow it
           </label>
           <label className="check">
             <input type="checkbox" checked={bot.isPublic} onChange={(e) => void patch({ isPublic: e.target.checked })} />

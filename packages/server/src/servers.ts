@@ -405,7 +405,15 @@ export class ServerRepo {
       levels: !!r.levels,
       welcome: this.welcome(serverId),
       welcomedAt: me.welcomed_at,
+      ...(this.users.byId(viewerId)?.isBot ? { botAccess: { readsMessages: this.botReads(serverId, viewerId) } } : {}),
     };
+  }
+
+  /** Whether a bot reads messages in a server: it asks to (its owner's switch) and the server allows it. */
+  botReads(serverId: number, botId: number): boolean {
+    return !!this.db
+      .prepare("SELECT 1 FROM server_members m JOIN bots b ON b.user_id = m.user_id WHERE m.server_id = ? AND m.user_id = ? AND m.bot_reads = 1 AND b.reads_messages = 1")
+      .get(serverId, botId);
   }
 
   /** When someone's timeout here ends (automod.ts sets them), or null. */

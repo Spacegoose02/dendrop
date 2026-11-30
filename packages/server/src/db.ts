@@ -972,6 +972,13 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX scheduled_messages_user ON scheduled_messages(user_id, send_at);
   CREATE INDEX scheduled_messages_due ON scheduled_messages(error, send_at);
   `,
+  `
+  -- Each server decides whether a bot may read messages there. A bot's own reads_messages is
+  -- now what it asks for; it reads in a server only when it asks and that server allows it.
+  -- Servers that already have a reading bot keep it reading.
+  ALTER TABLE server_members ADD COLUMN bot_reads INTEGER NOT NULL DEFAULT 0;
+  UPDATE server_members SET bot_reads = 1 WHERE user_id IN (SELECT user_id FROM bots WHERE reads_messages = 1);
+  `,
 ];
 
 export function now(): string {
