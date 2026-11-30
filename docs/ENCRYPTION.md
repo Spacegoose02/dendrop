@@ -50,8 +50,10 @@ conversation key, salted with the time the call started, so everyone in the call
 the same key without sending it anywhere, and every call gets a different one. Your LiveKit
 server only forwards encrypted audio and video. A call in an encrypted conversation never falls
 back to plain media: if a browser can't encrypt, or this device hasn't been unlocked, it says
-so and doesn't join. Calls in conversations that aren't encrypted yet say "Not end-to-end
-encrypted" in the call panel.
+so and doesn't join. Calling in a chat where nobody has written yet makes the conversation
+key first, when everyone in it has encryption on, so a first call is encrypted too. Calls in
+conversations that can't be encrypted yet (someone hasn't turned encryption on) say "Not
+end-to-end encrypted" in the call panel.
 
 **Voice channels** in chat servers aren't end-to-end encrypted yet, like server text channels:
 the audio, video and shared screens go through your own LiveKit server only (encrypted in transit), and the

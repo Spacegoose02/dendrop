@@ -29,3 +29,20 @@ test("an encrypted voice call rings, is answered, connects and hangs up", async 
   await ana.page.getByRole("button", { name: "Hang up" }).click();
   await expect(ana.page.locator(".call-panel")).toBeHidden();
 });
+
+test("a call before anyone has written is still end-to-end encrypted", async ({ browser }) => {
+  const ana = await signUp(browser, "ana", "ana's chat passphrase");
+  const ben = await signUp(browser, "ben", "ben's chat passphrase");
+  await befriend(ana, ben);
+  await openDm(ana, ben);
+
+  await ana.page.getByRole("button", { name: "Voice call" }).click();
+  await ben.page.getByRole("button", { name: "Answer", exact: true }).click();
+
+  for (const p of [ana.page, ben.page]) {
+    const panel = p.locator(".call-panel");
+    await expect(panel.locator(".call-tiles > *")).toHaveCount(2);
+    await expect(panel.getByText("🔒 End-to-end encrypted")).toBeVisible();
+  }
+  await ana.page.getByRole("button", { name: "Hang up" }).click();
+});
