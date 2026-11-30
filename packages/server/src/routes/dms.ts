@@ -8,6 +8,7 @@ import { requireUser, type Context } from "../app.js";
 import { CallService } from "../calls.js";
 import { ConversationRepo, type NewAttachment, type SendOptions } from "../conversations.js";
 import { HttpError } from "../errors.js";
+import { now } from "../db.js";
 import { livekitUrl } from "../livekit.js";
 import { BlockRepo } from "../blocks.js";
 import { FriendRepo } from "../friends.js";
@@ -453,6 +454,42 @@ export function dmRoutes(app: FastifyInstance, ctx: Context): void {
   const pushConversation = (cid: number) => {
     for (const uid of convos.memberIds(cid)) gateway.send([uid], { type: "conversation.updated", conversation: convos.get(cid, uid)! });
   };
+
+  // ---- Disappearing messages -------------------------------------------------------
+
+  /** Sets a chat's timer: { seconds } from DISAPPEAR_AFTER, or null to turn it off. */
+  app.put<{ Params: { id: string }; Body: { seconds?: unknown } }>("/api/conversations/:id/disappearing", async (req) => {
+    const me = requireUser(req);
+    const cid = id(req.params.id);
+    convos.setDisappearing(cid, me.id, req.body?.seconds ?? null);
+    pushConversation(cid);
+    return convos.get(cid, me.id);
+  });
+
+  /** Deletes messages whose timer has run out, for everyone, files included. */
+  const sweepDisappearing = (at: string = now()): number => {
+    let removed = 0;
+    for (const mid of convos.expiredMessageIds(at)) {
+      try {
+        const { message: m, removedFiles } = convos.delete(mid, 0, true);
+        removeFiles(removedFiles);
+        gateway.send(convos.memberIds(m.conversationId), { type: "message.updated", message: m });
+        removed += 1;
+      } catch {
+        // Deleted in the meantime.
+      }
+    }
+    return removed;
+  };
+  ctx.sweepDisappearing = sweepDisappearing;
+  const sweeper = setInterval(() => sweepDisappearing(), 15_000);
+  sweeper.unref();
+  app.addHook("onClose", async () => clearInterval(sweeper));
+
+  // A kid's parents need their chats to stay: linking turns the timers off.
+  ctx.family.onLinked.push((kidId) => {
+    for (const cid of convos.stopDisappearingFor(kidId)) pushConversation(cid);
+  });
 
   app.get("/api/e2ee", async (req): Promise<E2eeSetup> => {
     const me = requireUser(req);

@@ -979,6 +979,13 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE server_members ADD COLUMN bot_reads INTEGER NOT NULL DEFAULT 0;
   UPDATE server_members SET bot_reads = 1 WHERE user_id IN (SELECT user_id FROM bots WHERE reads_messages = 1);
   `,
+  `
+  -- Disappearing messages: a chat's timer (seconds, or NULL for off), and when each message
+  -- sent under it is deleted for everyone.
+  ALTER TABLE conversations ADD COLUMN disappear_after INTEGER;
+  ALTER TABLE messages ADD COLUMN expires_at TEXT;
+  CREATE INDEX messages_expiring ON messages(expires_at) WHERE expires_at IS NOT NULL AND deleted_at IS NULL;
+  `,
 ];
 
 export function now(): string {

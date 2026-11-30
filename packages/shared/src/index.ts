@@ -158,7 +158,22 @@ export interface Conversation {
    * Shown to everyone in the conversation, so nobody is surprised.
    */
   guardians: PublicUser[];
+  /**
+   * Disappearing messages: new messages are deleted for everyone this many seconds after
+   * they're sent (one of DISAPPEAR_AFTER), or null when they stay. Never on in a chat with a kid.
+   */
+  disappearAfter?: number | null;
 }
+
+/** The choices for disappearing messages, in seconds, with what to call them. */
+export const DISAPPEAR_AFTER: readonly { seconds: number; label: string }[] = [
+  { seconds: 5 * 60, label: "5 minutes" },
+  { seconds: 60 * 60, label: "1 hour" },
+  { seconds: 8 * 60 * 60, label: "8 hours" },
+  { seconds: 24 * 60 * 60, label: "1 day" },
+  { seconds: 7 * 24 * 60 * 60, label: "1 week" },
+  { seconds: 28 * 24 * 60 * 60, label: "4 weeks" },
+];
 
 export interface ConversationE2ee {
   /** The newest key version. New messages must use it. */
@@ -254,6 +269,8 @@ export interface Message {
   mentionsEveryone?: boolean;
   /** Set when it was forwarded from another chat: who wrote the original, and when. */
   forwarded?: ForwardRef | null;
+  /** Disappearing messages: when it's deleted for everyone. Apps hide it from then on. */
+  expiresAt?: string | null;
 }
 
 /** Where a forwarded message came from: its author (as named then) and when they sent it. */
