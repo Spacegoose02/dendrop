@@ -1,8 +1,72 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BOT_LIMITS, LIMITS, type Bot, type BotInvite, type ChatServer, type Message, type MessageButton, type NewBotToken } from "@dendrop/shared";
+import { BOT_LIMITS, LIMITS, type AdminBots, type Bot, type BotInvite, type ChatServer, type Message, type MessageButton, type NewBotToken } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Modal } from "./Modal.tsx";
+
+/**
+ * Instance admin, Bots: whether public bots can be added by anyone who runs a server, and every
+ * bot on this Dendrop with a Suspend button.
+ */
+export function AdminBotsSection() {
+  const [view, setView] = useState<AdminBots | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => void api<AdminBots>("/api/admin/bots").then(setView, (err: Error) => setError(err.message)), []);
+  const act = async (fn: () => Promise<AdminBots>) => {
+    setError(null);
+    try {
+      setView(await fn());
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  if (!view) return error ? <p className="error">{error}</p> : null;
+  return (
+    <>
+      <div className="section-label">Bots</div>
+      <div className="signin-switches">
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.settings.publicBots}
+            onChange={(e) => void act(() => api<AdminBots>("/api/admin/bots", { method: "PUT", body: { publicBots: e.target.checked } }))}
+          />
+          <span>
+            <strong>Public bots</strong>
+            <span className="muted small">Anyone who runs a server can add bots their makers marked public. Off: bots only go in their maker's servers (ones already added stay).</span>
+          </span>
+        </label>
+      </div>
+      {error && <p className="error small">{error}</p>}
+      {view.bots.length === 0 && <p className="muted small">No bots yet.</p>}
+      {view.bots.map((b) => (
+        <div key={b.id} className="member-row">
+          <Avatar name={b.displayName} src={b.avatar} size={32} />
+          <span className="nav-text">
+            <span className="ellipsis">
+              {b.displayName} <span className="bot-tag">bot</span> {b.suspended && <span className="muted small">· suspended</span>}
+            </span>
+            <span className="muted small">
+              @{b.username} · by {b.owner?.displayName ?? "someone"} · {b.serverCount} {b.serverCount === 1 ? "server" : "servers"}
+              {b.isPublic ? " · public" : ""}
+              {b.readsMessages ? " · asks to read messages" : ""}
+            </span>
+          </span>
+          <button
+            className={`ghost small ${b.suspended ? "" : "danger"}`}
+            onClick={() => {
+              if (b.suspended || confirm(`Suspend ${b.displayName}? Its token stops working right away and it can't be added anywhere until you let it back.`)) {
+                void act(() => api<AdminBots>(`/api/admin/bots/${b.id}/suspended`, { method: "PUT", body: { on: !b.suspended } }));
+              }
+            }}
+          >
+            {b.suspended ? "Let back" : "Suspend"}
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
 
 /** A bot's invite link. Opening it shows AddBotDialog. */
 export const botInviteLink = (botId: number) => `${location.origin}/add-bot/${botId}`;
@@ -258,7 +322,7 @@ function BotRow({ bot, server, run, onToken }: { bot: Bot; server: ChatServer; r
             {bot.displayName} <span className="bot-tag">bot</span> {bot.readsMessages && bot.readsHere && <span className="muted small">· reads messages here</span>}
           </span>
           <span className="muted small">
-            @{bot.username} · by {bot.owner?.displayName ?? "someone"} · {bot.online ? "running" : "not connected"}
+            @{bot.username} · by {bot.owner?.displayName ?? "someone"} · {bot.suspended ? "suspended by a super admin" : bot.online ? "running" : "not connected"}
             {bot.lastSeenAt ? ` · last seen ${when(bot.lastSeenAt)}` : ""}
           </span>
         </span>

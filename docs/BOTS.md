@@ -31,6 +31,20 @@ messages later, or hear clicks.
   the old one's connections at once. Deleting a bot takes it out of every server; its messages
   stay.
 
+## For super admins
+
+Instance admin → **Bots** lists every bot on this Dendrop, with who made it, how many servers
+it's in, and whether it's public or asks to read messages.
+
+- **Public bots** (on by default): anyone who runs a server can add bots marked *public*. Off,
+  bots only go in their maker's servers; ones already added stay.
+- **Suspend** a bot: its token stops working at once (gateway connections close), it gets no
+  events, its buttons say it isn't running, and it can't be added anywhere. It stays in its
+  servers, so **Let back** undoes it. Both show in the instance audit log.
+
+API: `GET /api/admin/bots`, `PUT /api/admin/bots` `{ publicBots }`,
+`PUT /api/admin/bots/:id/suspended` `{ on }`.
+
 ## Making one
 
 Server settings → **Bots** → *Make a bot*. It's added to that server and its token is shown

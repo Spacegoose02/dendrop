@@ -7,6 +7,7 @@ import {
   LIMITS,
   type Bot,
   type BotInvite,
+  type BotSettings,
   type BotInteraction,
   type InteractionResponse,
   type Message,
@@ -41,7 +42,11 @@ interface BotRow {
   reads_messages: number;
   created_at: string;
   last_seen_at: string | null;
+  suspended_at: string | null;
 }
+
+const SETTINGS_KEY = "bots";
+const DEFAULT_SETTINGS: BotSettings = { publicBots: true };
 
 interface InteractionRow {
   id: number;
@@ -153,7 +158,7 @@ export class BotService {
 
   /** Starts sending events to bots that have an events address. */
   start(): void {
-    for (const r of this.db.prepare("SELECT * FROM bots WHERE events_url IS NOT NULL").all() as unknown as BotRow[]) this.listen(r);
+    for (const r of this.db.prepare("SELECT * FROM bots WHERE events_url IS NOT NULL AND suspended_at IS NULL").all() as unknown as BotRow[]) this.listen(r);
   }
 
   stop(): void {
@@ -179,7 +184,53 @@ export class BotService {
   }
 
   online(botId: number): boolean {
-    return (this.connections.get(botId) ?? 0) > 0 || !!this.row(botId)?.events_url;
+    const r = this.row(botId);
+    if (!r || r.suspended_at) return false;
+    return (this.connections.get(botId) ?? 0) > 0 || !!r.events_url;
+  }
+
+  // ---- This Dendrop's switches (super admins) ------------------------------------------
+
+  settings(): BotSettings {
+    const r = this.db.prepare("SELECT value FROM server_settings WHERE key = ?").get(SETTINGS_KEY) as { value: string } | undefined;
+    try {
+      return { ...DEFAULT_SETTINGS, ...(r ? (JSON.parse(r.value) as Partial<BotSettings>) : {}) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  saveSettings(patch: Record<string, unknown>): BotSettings {
+    const next = this.settings();
+    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof BotSettings)[]) {
+      const v = patch[key];
+      if (v === undefined) continue;
+      if (typeof v !== "boolean") throw new HttpError(400, `${key} is true or false`);
+      next[key] = v;
+    }
+    this.db
+      .prepare("INSERT INTO server_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(SETTINGS_KEY, JSON.stringify(next));
+    return next;
+  }
+
+  /**
+   * Suspends a bot on this Dendrop, or lets it back. Suspended, its token stops working, it
+   * gets no events and can't be added anywhere; it stays in its servers so this can be undone.
+   * The caller closes its gateway connections.
+   */
+  setSuspended(botId: number, on: boolean): Bot {
+    this.must(botId);
+    this.db.prepare("UPDATE bots SET suspended_at = ? WHERE user_id = ?").run(on ? now() : null, botId);
+    const fresh = this.row(botId)!;
+    this.listen(fresh);
+    return this.view(fresh, true);
+  }
+
+  /** Whether `user` may add this bot to servers they run: their own, public ones (while public bots are on), or any for a super admin. */
+  private mayAdd(user: UserRecord, r: BotRow): boolean {
+    if (r.suspended_at) return false;
+    return r.owner_id === user.id || user.isSuperAdmin || (!!r.is_public && this.settings().publicBots);
   }
 
   view(r: BotRow, withSecret: boolean): Bot {
@@ -199,6 +250,7 @@ export class BotService {
       ...(withSecret ? { signingSecret: r.signing_secret } : {}),
       online: (this.connections.get(r.user_id) ?? 0) > 0 || !!r.events_url,
       serverCount,
+      suspended: !!r.suspended_at,
       createdAt: r.created_at,
       lastSeenAt: r.last_seen_at,
     };
@@ -237,10 +289,10 @@ export class BotService {
   addable(user: UserRecord, serverId: number): Bot[] {
     const rows = this.db
       .prepare(
-        `SELECT b.* FROM bots b WHERE (b.owner_id = ? OR b.is_public = 1 OR ?) AND NOT EXISTS
+        `SELECT b.* FROM bots b WHERE (b.owner_id = ? OR (b.is_public = 1 AND ?) OR ?) AND b.suspended_at IS NULL AND NOT EXISTS
          (SELECT 1 FROM server_members m WHERE m.server_id = ? AND m.user_id = b.user_id) ORDER BY b.created_at`,
       )
-      .all(user.id, user.isSuperAdmin ? 1 : 0, serverId) as unknown as BotRow[];
+      .all(user.id, this.settings().publicBots ? 1 : 0, user.isSuperAdmin ? 1 : 0, serverId) as unknown as BotRow[];
     return rows.map((r) => this.view(r, false));
   }
 
@@ -250,7 +302,8 @@ export class BotService {
    */
   invite(user: UserRecord, botId: number): BotInvite {
     const r = this.must(botId);
-    if (r.owner_id !== user.id && !r.is_public && !user.isSuperAdmin) throw new HttpError(404, "No such bot");
+    if (r.suspended_at) throw new HttpError(403, "This bot is suspended on this Dendrop");
+    if (!this.mayAdd(user, r)) throw new HttpError(404, "No such bot");
     const ids = this.db
       .prepare("SELECT server_id FROM server_members WHERE user_id = ? ORDER BY joined_at, server_id")
       .all(user.id) as { server_id: number }[];
@@ -331,7 +384,8 @@ export class BotService {
    */
   addToServer(user: UserRecord, serverId: number, botId: number, readsMessages?: boolean): void {
     const r = this.must(botId);
-    if (r.owner_id !== user.id && !r.is_public && !user.isSuperAdmin) throw new HttpError(404, "No such bot");
+    if (r.suspended_at) throw new HttpError(403, "This bot is suspended on this Dendrop");
+    if (!this.mayAdd(user, r)) throw new HttpError(404, "No such bot");
     if (readsMessages !== undefined && typeof readsMessages !== "boolean") throw new HttpError(400, "readsMessages is true or false");
     this.servers.addMember(serverId, botId);
     this.setAccess(serverId, botId, { readsMessages: readsMessages ?? !!r.reads_messages });
@@ -363,7 +417,7 @@ export class BotService {
     const m = /^(?:Bot|Bearer) (\d+)\.([A-Za-z0-9_-]{20,})$/.exec(header?.trim() ?? "");
     if (!m) return undefined;
     const r = this.row(Number(m[1]));
-    if (!r) return undefined;
+    if (!r || r.suspended_at) return undefined;
     const given = Buffer.from(hash(`${m[1]}.${m[2]}`));
     const stored = Buffer.from(r.token_hash);
     if (stored.length !== given.length || !timingSafeEqual(given, stored)) return undefined;
@@ -400,7 +454,7 @@ export class BotService {
   private listen(r: BotRow): void {
     this.httpSinks.get(r.user_id)?.();
     this.httpSinks.delete(r.user_id);
-    if (!r.events_url) return;
+    if (!r.events_url || r.suspended_at) return;
     const off = this.gateway.addSink(r.user_id, (e) => {
       if (e.type !== "interaction.created" && this.wants(r.user_id, e)) void this.post(r.user_id, e).catch(() => {});
     });
