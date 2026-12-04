@@ -113,19 +113,34 @@ body {
   .composer {
     padding: 0 8px 4px;
   }
+  /* One rounded box across the row: ＋ on the left, the text in the middle taking nearly all of
+     it (and growing as you type), 🙂 and the microphone or Send on the right. */
   .composer-row {
     gap: 2px;
     align-items: flex-end;
+    padding: 3px;
+    border: 1px solid var(--dd-border);
+    border-radius: 24px;
+    background: var(--dd-bg-input);
+  }
+  .composer-row:focus-within {
+    border-color: var(--dd-accent);
   }
   .composer-row textarea {
-    padding: 9px 12px;
-    border-radius: 20px;
+    align-self: center;
+    padding: 8px 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     max-height: 30vh;
     max-height: 30dvh;
   }
+  .composer-row textarea:focus {
+    outline: 0;
+  }
   .composer-row .send {
-    min-width: 42px;
-    min-height: 42px;
+    min-width: 40px;
+    min-height: 40px;
     padding: 8px;
     border-radius: 50%;
   }

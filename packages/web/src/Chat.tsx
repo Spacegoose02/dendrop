@@ -225,6 +225,8 @@ export function Chat({
   // A server timeout ends on its own: re-render when it does.
   const [, setTick] = useState(0);
   const timedOutUntil = channel?.timedOutUntil && Date.parse(channel.timedOutUntil) > Date.now() ? channel.timedOutUntil : null;
+  /** A typed message (without files) can be scheduled. */
+  const canSchedule = !!draft.trim() && files.length === 0 && !sending && !timeUp && !timedOutUntil && !channel?.readOnly;
   // Slowmode: when you can post again, counted down here (the server checks too).
   const [slowUntil, setSlowUntil] = useState(0);
   const [, setSlowTick] = useState(0);
@@ -1335,12 +1337,14 @@ export function Chat({
             {funOpen && (
               <FunMenu
                 onFiles={phone ? () => fileRef.current?.click() : undefined}
+                onSendLater={phone && canSchedule ? () => setScheduleOpen(true) : undefined}
                 onPoll={() => setPollDraft({})}
                 onGame={(kind, dice) => void startGame(kind, dice)}
                 onNudge={channel ? undefined : (kind) => void sendNudge(kind)}
                 onClose={() => setFunOpen(false)}
               />
             )}
+            {phone && scheduleOpen && <ScheduleMenu onPick={(when) => void scheduleDraft(when)} onClose={() => setScheduleOpen(false)} />}
           </div>
           <input
             ref={fileRef}
@@ -1397,7 +1401,7 @@ export function Chat({
               🎤
             </button>
           )}
-          {(draft.trim() || files.length > 0) && (
+          {!phone && (draft.trim() || files.length > 0) && (
             <div className="emoji-wrap">
               <button
                 className="ghost icon"
@@ -1413,6 +1417,8 @@ export function Chat({
               {scheduleOpen && <ScheduleMenu onPick={(when) => void scheduleDraft(when)} onClose={() => setScheduleOpen(false)} />}
             </div>
           )}
+          {/* Phones: the microphone while the box is empty, Send once there's something to send. */}
+          {(!phone || sending || draft.trim() || files.length > 0) && (
           <button className="primary send" onClick={() => void send()} disabled={sending || !!timeUp || !!timedOutUntil || !!channel?.readOnly || slowLeft > 0 || (!draft.trim() && files.length === 0)} aria-label="Send">
             {sending ? (
               "…"
@@ -1425,6 +1431,7 @@ export function Chat({
               </>
             )}
           </button>
+          )}
         </div>
         <div className="typing small muted" aria-live="polite">
           {typingNames.length === 1 && `${typingNames[0]} is typing…`}
