@@ -26,8 +26,12 @@ from your own server, plus the native bits a phone needs: notifications, the inc
   no empty grey screen. The app's code is kept by the WebView for a year (its file names change
   with each version), and the chats you saw last time are kept on the phone and shown at once
   while fresh ones load in the background. Signing out clears them.
-- **Back** goes back inside the app, and on the first screen sends the app to the background
-  instead of closing it.
+- **Back** closes whatever is open in the page first (a dialog or menu, a Settings page, then
+  Settings itself, a thread, or a chat on a phone, back to the list; see `web/src/back.ts`), then
+  goes back a page, and on the first screen sends the app to the background instead of closing it.
+- **The status bar.** Android 15 and newer always draw apps under the status bar and the gesture
+  bar. Capacitor passes their sizes to the page as `--safe-area-inset-*`, and the web client keeps
+  clear of them through its `--dd-inset-*` variables (in `web/src/styles.css`).
 
 - **New app versions.** When the app comes to the front it looks at the latest
   [GitHub release](https://github.com/Spacegoose02/dendrop/releases/latest) (at most twice a day)

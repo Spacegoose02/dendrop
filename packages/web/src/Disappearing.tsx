@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DISAPPEAR_AFTER, type Conversation } from "@dendrop/shared";
 import { api } from "./api.ts";
+import { useBack } from "./back.ts";
 import { disappearLabel } from "./disappear.ts";
 
 /** The ⏳ menu in a DM's header: pick how long new messages last, for everyone in the chat. */
@@ -8,6 +9,7 @@ export function DisappearingMenu({ conversation }: { conversation: Conversation 
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  useBack(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);

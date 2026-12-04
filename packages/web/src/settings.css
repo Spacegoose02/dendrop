@@ -16,7 +16,8 @@
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 0;
+  /* It's drawn above #root, so it needs its own room for the status bar and notch. */
+  padding: var(--dd-inset-top) var(--dd-inset-right) 0 var(--dd-inset-left);
   border: 0;
   border-radius: 0;
   overflow: hidden;

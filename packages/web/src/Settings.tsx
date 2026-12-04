@@ -18,6 +18,7 @@ import {
 } from "@dendrop/theme";
 import { LIMITS, type Me } from "@dendrop/shared";
 import { api } from "./api.ts";
+import { useBack } from "./back.ts";
 import { SignInSection } from "./SignIns.tsx";
 import { ProfileEditor } from "./Profile.tsx";
 import { AudioSettings } from "./AudioSettings.tsx";
@@ -169,6 +170,9 @@ function SettingsPane({
   // On a wide screen there's always a page showing; on a phone, nothing picked means the menu.
   const page: PageId | null = picked ?? (narrow ? null : "account");
   const content = useRef<HTMLDivElement>(null);
+
+  // Android's Back: from a page to the menu on a phone, otherwise out of Settings.
+  useBack(true, () => (narrow && picked ? setPicked(null) : onDone()));
 
   const go = (id: PageId) => {
     setPicked(id);
