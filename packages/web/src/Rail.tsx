@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { LIMITS, type ChatServer, type RailItem } from "@dendrop/shared";
 import { api } from "./api.ts";
+import { useBack } from "./back.ts";
 import { ServerIcon } from "./Servers.tsx";
 
 /** Folder colors to pick from (null is the plain one). */
@@ -90,6 +91,7 @@ export function ServerRail({
       /* private mode: folders just start closed */
     }
   }, [open]);
+  useBack(!!menu, () => setMenu(null));
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(null);

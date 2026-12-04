@@ -18,7 +18,9 @@ body {
 .setup {
   max-width: 440px;
   margin: 0 auto;
-  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  /* The Android app passes the status bar and home bar sizes in as --safe-area-inset-*, since its
+     WebView doesn't always fill in env(). */
+  padding: max(24px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 16px max(24px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
   display: grid;
   gap: 16px;
 }

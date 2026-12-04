@@ -18,6 +18,7 @@ import {
   type Reaction,
 } from "@dendrop/shared";
 import { api, apiForm, ApiError } from "./api.ts";
+import { usePhoneLayout } from "./back.ts";
 import {
   ExpressionPicker,
   fromTokens,
@@ -202,6 +203,7 @@ export function Chat({
   const [helpSent, setHelpSent] = useState(false);
   /** The polls and games menu, the poll maker, the reminder menu on a message, and the voice recorder. */
   const [funOpen, setFunOpen] = useState(false);
+  const phone = usePhoneLayout();
   const [pollDraft, setPollDraft] = useState<Partial<NewPoll> | null>(null);
   const [remindFor, setRemindFor] = useState<number | null>(null);
   const [recording, setRecording] = useState(false);
@@ -1299,23 +1301,40 @@ export function Chat({
           />
         )}
         <div className="composer-row" hidden={recording} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-          <button className="ghost icon" onClick={() => fileRef.current?.click()} title="Add files" aria-label="Add files">
-            ＋
-          </button>
           <div className="emoji-wrap">
-            <button
-              className="ghost icon"
-              data-fun-toggle
-              onClick={() => setFunOpen(!funOpen)}
-              disabled={!canReact}
-              title="Polls, games and nudges"
-              aria-label="Polls, games and nudges"
-              aria-expanded={funOpen}
-            >
-              🎲
-            </button>
+            {/* Phones: ＋ holds files and the fun menu both, so the message box keeps the room. */}
+            {phone ? (
+              <button
+                className="ghost icon"
+                data-fun-toggle
+                onClick={() => (canReact ? setFunOpen(!funOpen) : fileRef.current?.click())}
+                title="Add files, polls and games"
+                aria-label="Add files, polls and games"
+                aria-expanded={funOpen}
+              >
+                ＋
+              </button>
+            ) : (
+              <>
+                <button className="ghost icon" onClick={() => fileRef.current?.click()} title="Add files" aria-label="Add files">
+                  ＋
+                </button>
+                <button
+                  className="ghost icon"
+                  data-fun-toggle
+                  onClick={() => setFunOpen(!funOpen)}
+                  disabled={!canReact}
+                  title="Polls, games and nudges"
+                  aria-label="Polls, games and nudges"
+                  aria-expanded={funOpen}
+                >
+                  🎲
+                </button>
+              </>
+            )}
             {funOpen && (
               <FunMenu
+                onFiles={phone ? () => fileRef.current?.click() : undefined}
                 onPoll={() => setPollDraft({})}
                 onGame={(kind, dice) => void startGame(kind, dice)}
                 onNudge={channel ? undefined : (kind) => void sendNudge(kind)}

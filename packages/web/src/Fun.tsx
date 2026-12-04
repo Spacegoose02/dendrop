@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FUN_LIMITS, NUDGES, parseDice, RPS_PICKS, type Game, type GameKind, type Message, type NudgeKind, type Reminder, type RpsPick } from "@dendrop/shared";
 import { api } from "./api.ts";
+import { useBack } from "./back.ts";
 import { Modal } from "./Modal.tsx";
 import type { ChatMessage } from "./e2ee.ts";
 
@@ -22,6 +23,7 @@ const NUDGE_SENT: Record<NudgeKind, string> = {
 /** Closes a popover on a click outside it or Escape. */
 export function useDismiss(onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  useBack(true, onClose);
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const t = e.target as Element;
@@ -393,11 +395,14 @@ export function NudgeCard({ kind, mine, name }: { kind: NudgeKind; mine: boolean
 // ---- The composer's fun menu ---------------------------------------------------------------
 
 export function FunMenu({
+  onFiles,
   onPoll,
   onGame,
   onNudge,
   onClose,
 }: {
+  /** Phones: the files button lives in this menu too. */
+  onFiles?: () => void;
   onPoll: () => void;
   onGame: (kind: GameKind, dice?: string) => void;
   /** Unset where nudges aren't allowed (server channels). */
@@ -426,6 +431,7 @@ export function FunMenu({
   );
   return (
     <div className="fun-menu" ref={ref} role="menu" aria-label="Polls and games">
+      {onFiles && item("📎", "Files and photos", "Send a picture, video or file", onFiles)}
       {item("📊", "Poll", "Ask everyone a question", onPoll)}
       {item("❌", "Tic-tac-toe", "Three in a row wins", () => onGame("tictactoe"))}
       {item("✊", "Rock paper scissors", "Picks stay secret until both are in", () => onGame("rps"))}

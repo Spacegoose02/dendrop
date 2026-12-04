@@ -10,10 +10,19 @@ body,
   height: 100%;
   margin: 0;
 }
-/* Phones with a notch or home bar (the iPhone app, or Safari's Add to Home Screen) draw the page
-   under them; keep the app clear. All zeros everywhere else. */
+/* Phones draw the page under the status bar, notch and home bar (the iPhone app, Safari's Add to
+   Home Screen, and the Android app, which Android 15 and newer always show edge to edge); keep the
+   app clear of them. The Android app's WebView doesn't always fill in env(safe-area-inset-*), so
+   Capacitor passes the real sizes in as --safe-area-inset-*, which win when they're there. All
+   zeros everywhere else. Use these, not env(), for anything that touches the screen's edges. */
+:root {
+  --dd-inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --dd-inset-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --dd-inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --dd-inset-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
 #root {
-  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+  padding: var(--dd-inset-top) var(--dd-inset-right) var(--dd-inset-bottom) var(--dd-inset-left);
 }
 body {
   background: var(--dd-bg-main);
@@ -1096,7 +1105,7 @@ textarea:focus {
 .incoming {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--dd-inset-bottom));
   z-index: 20;
   width: min(340px, calc(100vw - 32px));
   padding: 20px;
@@ -2560,7 +2569,7 @@ h5.md-h {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + var(--dd-inset-bottom));
   transform: translateX(-50%);
   z-index: 80;
   max-width: calc(100vw - 32px);

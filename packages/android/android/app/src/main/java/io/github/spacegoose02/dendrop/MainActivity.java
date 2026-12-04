@@ -36,6 +36,9 @@ public class MainActivity extends BridgeActivity {
     /** The bundled page, served at the server's origin when the server is unreachable. */
     static final String OFFLINE_PAGE = "dendrop-offline.html";
 
+    /** Asks the page to handle Back itself; "true" when it did. Pages without it (the setup page, older servers) say false. */
+    private static final String PAGE_BACK = "(function(){try{return typeof window.dendropBack==='function'&&window.dendropBack()===true}catch(e){return false}})()";
+
     private static volatile boolean inForeground = false;
     private static final long PUSH_SYNC_INTERVAL_MS = 30_000;
     /** The raccoon launch screen stays up until the page shows something, but never longer than this. */
@@ -105,12 +108,17 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void handleOnBackPressed() {
                 WebView webView = bridge.getWebView();
-                if (webView.canGoBack()) {
-                    webView.goBack();
-                } else {
-                    // Keep the app (and its connection) alive instead of closing it, like other chat apps.
-                    moveTaskToBack(true);
-                }
+                // The page goes first: Back closes the dialog, menu or Settings page that's open, or
+                // goes from a chat back to the list on a phone (web/src/back.ts).
+                webView.evaluateJavascript(PAGE_BACK, (handled) -> {
+                    if ("true".equals(handled)) return;
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                    } else {
+                        // Keep the app (and its connection) alive instead of closing it, like other chat apps.
+                        moveTaskToBack(true);
+                    }
+                });
             }
         });
         if (ACTION_SETTINGS.equals(getIntent().getAction())) showSettings();

@@ -192,7 +192,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 16px;
+  padding: calc(16px + var(--dd-inset-top)) calc(16px + var(--dd-inset-right)) calc(16px + var(--dd-inset-bottom)) calc(16px + var(--dd-inset-left));
   background: rgb(0 0 0 / 92%);
   color: #fff;
   user-select: none;

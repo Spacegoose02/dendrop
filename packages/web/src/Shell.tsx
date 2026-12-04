@@ -29,6 +29,7 @@ import type {
 import { isVoiceKind, matchesKeyword } from "@dendrop/shared";
 import { api, connectGateway, logout } from "./api.ts";
 import { loadBoot, saveBoot, unreadList } from "./boot.ts";
+import { useBack, usePhoneLayout } from "./back.ts";
 import { PresencePicker, UnreadBadge } from "./Unread.tsx";
 import { ServerRail } from "./Rail.tsx";
 import { AppCorner } from "./Downloads.tsx";
@@ -911,6 +912,9 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     open({ kind: "channel", serverId, channelId: t.channelId, threadId: t.id });
   };
   const closeThread = () => setView((v) => (v.kind === "channel" ? { kind: "channel", serverId: v.serverId, channelId: v.channelId } : v));
+  // Android's Back: closes an open thread, then (phones show one column) goes back to the list.
+  const phone = usePhoneLayout();
+  useBack(!!currentThread || (phone && showMain && !popout), () => (currentThread ? closeThread() : setShowMain(false)));
   /** Opens a message's thread, or starts one off it. */
   const startThread = async (serverId: number, messageId: number, threadId?: number) => {
     try {

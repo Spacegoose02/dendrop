@@ -135,9 +135,9 @@ body {
   .send-arrow {
     display: block;
   }
+  /* GIFs are a tab of the 🙂 picker, so phones leave out their own button. */
   .composer-row .gif-button {
-    font-size: 12px;
-    font-weight: 700;
+    display: none;
   }
 
   /* Friends and member rows: the name keeps more room next to its buttons. */
@@ -169,7 +169,7 @@ body {
 
   /* Dialogs come up from the bottom, full width, clear of the home bar. */
   .modal-backdrop {
-    padding: 0;
+    padding: var(--dd-inset-top) 0 0;
     place-items: end stretch;
   }
   .modal,
@@ -178,20 +178,19 @@ body {
     width: 100%;
     max-height: 92vh;
     max-height: 92dvh;
+    max-height: min(92dvh, 100dvh - var(--dd-inset-top));
     border-radius: var(--dd-radius-lg) var(--dd-radius-lg) 0 0;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 16px calc(16px + var(--dd-inset-bottom));
   }
 
-  /* Settings fill the screen; keep them out from under the notch and the home bar. */
-  .settings {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
+  /* Settings fill the screen (kept clear of the status bar in settings.css); keep the end of
+     each list above the home bar. */
   .settings-nav-inner,
   .settings-page {
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(24px + var(--dd-inset-bottom));
   }
 
   /* Server settings tabs: one row you swipe along, instead of five rows of chips. */
