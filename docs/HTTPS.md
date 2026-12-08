@@ -69,6 +69,21 @@ Then set Dendrop's **Public address** to `https://chat.example.com`. Calls go th
 same address; only the media ports, 7881/tcp and 7882/udp, are forwarded separately (see
 the README).
 
+**Optional, tighter:** Dendrop believes the `X-Forwarded-For` address any caller sends, so
+that it sees people's real addresses behind a proxy. That address is what the limit of 50
+wrong passwords per address counts. To believe only your proxy, set `DENDROP_TRUST_PROXY` to
+its address or network, such as `172.18.0.0/16` for a Docker network or `192.168.1.10`. Set
+it to `false` when nothing sits in front of Dendrop.
+
+**Showing Dendrop inside another page** (a Home Assistant or Unraid dashboard panel): by
+default only Dendrop's own pages may frame it, which stops other sites from hiding it in an
+invisible frame to trick clicks. List the sites that may in `DENDROP_FRAME_ANCESTORS`, such
+as `https://ha.example.com`.
+
+**Sign-in with TinyAuth or Google** is tied to the browser that started it when that browser
+uses the public address. Started from another address, like the LAN IP, it still works but
+isn't tied, and the log says so.
+
 ## 4. Cloudflare Tunnel
 
 No ports to open for the web app: in Cloudflare Zero Trust, add a public hostname such as

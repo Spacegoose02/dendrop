@@ -1642,6 +1642,12 @@ export interface BotInvite {
 export interface BotSettings {
   /** Public bots can be added by anyone who runs a server. Off: only to their maker's servers. */
   publicBots: boolean;
+  /**
+   * Bots' events addresses may be on this server's own network (localhost, the LAN, other
+   * containers). Off by default: anyone who runs a server can make a bot, and an events address
+   * on the LAN would let them reach the router or other machines from the Dendrop server.
+   */
+  localAddresses: boolean;
 }
 
 /** The super admin's view of bots: the switches, and every bot on this Dendrop. */
