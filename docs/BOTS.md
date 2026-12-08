@@ -122,6 +122,12 @@ Events come over the gateway and, if the bot has an **events address**, are POST
 
 Check the signature (and that the timestamp is recent) before trusting a POST.
 
+The events address has to be on the public internet unless a super admin turns on **Bots may use
+local addresses** (Instance admin, Bots). Off, Dendrop refuses addresses like `localhost`,
+`192.168.x.x`, `10.x.x.x`, Docker names like `http://mybot:3000`, and names that point at
+them. That keeps people who can make bots from using Dendrop to reach your router or other
+machines. Redirects aren't followed. A bot on the gateway (WebSocket) works from anywhere.
+
 `server.updated` comes when the bot is added to a server and whenever a server changes what it
 lets the bot do; `server.botAccess.readsMessages` says whether it reads messages there.
 

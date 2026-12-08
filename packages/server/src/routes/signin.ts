@@ -5,7 +5,7 @@ import { hashPassword, verifyPassword } from "../auth/crypto.js";
 import { SESSION_COOKIE } from "../auth/sessions.js";
 import { HttpError } from "../errors.js";
 import { couplesAllowed, toMe, toPublic, type UserRecord } from "../users.js";
-import { MIN_PASSWORD } from "./auth.js";
+import { bindSignIn, MIN_PASSWORD } from "./auth.js";
 
 const provider = (v: unknown): SignInProvider => {
   if (v === "tinyauth" || v === "google") return v;
@@ -71,14 +71,14 @@ export function signInRoutes(app: FastifyInstance, ctx: Context): void {
   app.get("/api/me/signins", async (req) => mine(requireUser(req)));
 
   /** Starts linking a provider: returns the address to send the browser to. */
-  app.post<{ Params: { provider: string } }>("/api/me/signins/:provider", async (req) => {
+  app.post<{ Params: { provider: string } }>("/api/me/signins/:provider", async (req, reply) => {
     const me = requireUser(req);
     const p = provider(req.params.provider);
     if (managed(me)) throw new HttpError(403, "Your parent looks after how this account signs in");
     if (!signin.settings().linking) throw new HttpError(403, "Linking sign-ins is switched off by the admin");
     const service = services[p];
     if (!service.enabled) throw new HttpError(404, `Sign-in with ${service.name} isn't set up`);
-    return { url: await service.start("/", me.id) };
+    return { url: await service.start("/", me.id, bindSignIn(ctx, req, reply)) };
   });
 
   app.delete<{ Params: { provider: string } }>("/api/me/signins/:provider", async (req) => {

@@ -25,6 +25,7 @@ import type { Gateway } from "./gateway.js";
 import type { LootdenFetch } from "./lootden.js";
 import type { NotificationService } from "./notifications.js";
 import type { PushService } from "./push.js";
+import { BlockedError, checkUrl, safePost } from "./safe-fetch.js";
 import { ServerRepo } from "./servers.js";
 import { pictureUrl, toPublic, type UserRecord, type UserRepo } from "./users.js";
 
@@ -46,7 +47,7 @@ interface BotRow {
 }
 
 const SETTINGS_KEY = "bots";
-const DEFAULT_SETTINGS: BotSettings = { publicBots: true };
+const DEFAULT_SETTINGS: BotSettings = { publicBots: true, localAddresses: false };
 
 interface InteractionRow {
   id: number;
@@ -62,7 +63,25 @@ const BOT_EVENTS = new Set<string>(BOT_EVENT_TYPES);
 const STYLES = new Set(["primary", "secondary", "success", "danger"]);
 const BUTTON_ID = /^[\w.:-]+$/;
 
-const defaultFetch: BotFetch = (url, init) => fetch(url, init);
+/** The most a bot's events address may answer with. */
+const MAX_ANSWER_BYTES = 256 * 1024;
+
+/**
+ * POSTs to a bot's events address through safePost: no redirects, and nothing on this server's
+ * own network unless a super admin allows local addresses.
+ */
+function guardedFetch(allowPrivate: () => boolean): BotFetch {
+  return async (url, init) => {
+    const res = await safePost(url, { headers: init.headers, body: init.body ?? "", maxBytes: MAX_ANSWER_BYTES, allowPrivate: allowPrivate(), signal: init.signal });
+    return {
+      ok: res.status >= 200 && res.status < 300,
+      status: res.status,
+      headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? res.contentType : null) },
+      json: async () => JSON.parse(res.body.toString("utf8")) as unknown,
+      arrayBuffer: async () => res.body.buffer.slice(res.body.byteOffset, res.body.byteOffset + res.body.byteLength) as ArrayBuffer,
+    };
+  };
+}
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const clean = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "");
 
@@ -131,6 +150,7 @@ export function cleanButtons(v: unknown): MessageButton[] | null | undefined {
  */
 export class BotService {
   private readonly servers: ServerRepo;
+  private readonly fetchImpl: BotFetch;
   private readonly convos: ConversationRepo;
   /** Recent posts per bot, for the per-minute limits: all of them, and per server ("botId:serverId"). */
   private readonly posts = new Map<number, number[]>();
@@ -149,12 +169,13 @@ export class BotService {
     private readonly automod: AutomodService,
     private readonly family: FamilyService,
     private readonly push: PushService,
-    private readonly fetchImpl: BotFetch = defaultFetch,
+    fetchImpl: BotFetch | undefined = undefined,
     private readonly log: (msg: string, err?: unknown) => void = () => {},
     private readonly notifications?: NotificationService,
   ) {
     this.servers = new ServerRepo(db, users);
     this.convos = new ConversationRepo(db, users, new FriendRepo(db, users));
+    this.fetchImpl = fetchImpl ?? guardedFetch(() => this.settings().localAddresses);
   }
 
   /** Starts sending events to bots that have an events address. */
@@ -352,7 +373,18 @@ export class BotService {
       this.users.update(botId, { displayName: name });
     }
     if (patch.description !== undefined) this.db.prepare("UPDATE bots SET description = ? WHERE user_id = ?").run(clean(patch.description).slice(0, BOT_LIMITS.description), botId);
-    if (patch.eventsUrl !== undefined) this.db.prepare("UPDATE bots SET events_url = ? WHERE user_id = ?").run(cleanUrl(patch.eventsUrl, "The events address"), botId);
+    if (patch.eventsUrl !== undefined) {
+      const url = cleanUrl(patch.eventsUrl, "The events address");
+      if (url && !this.settings().localAddresses) {
+        try {
+          checkUrl(url, false, true);
+        } catch (err) {
+          if (!(err instanceof BlockedError)) throw err;
+          throw new HttpError(400, "That events address is on this server's own network. A super admin can allow local addresses in Instance admin, Bots");
+        }
+      }
+      this.db.prepare("UPDATE bots SET events_url = ? WHERE user_id = ?").run(url, botId);
+    }
     if (patch.isPublic !== undefined) this.db.prepare("UPDATE bots SET is_public = ? WHERE user_id = ?").run(patch.isPublic ? 1 : 0, botId);
     if (patch.readsMessages !== undefined) this.db.prepare("UPDATE bots SET reads_messages = ? WHERE user_id = ?").run(patch.readsMessages ? 1 : 0, botId);
     const fresh = this.row(r.user_id)!;

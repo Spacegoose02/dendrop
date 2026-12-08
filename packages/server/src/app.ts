@@ -153,8 +153,8 @@ export async function buildApp(
   // Built-in HTTPS (config.tls) is the same app on an https server; the types are the plain one's.
   const app = (
     config.tls
-      ? Fastify({ logger, trustProxy: true, rewriteUrl: canonicalUrl, https: readTls(config.tls) })
-      : Fastify({ logger, trustProxy: true, rewriteUrl: canonicalUrl })
+      ? Fastify({ logger, trustProxy: config.trustProxy, rewriteUrl: canonicalUrl, https: readTls(config.tls) })
+      : Fastify({ logger, trustProxy: config.trustProxy, rewriteUrl: canonicalUrl })
   ) as unknown as FastifyInstance;
   const users = new UserRepo(db);
   const signin = new SignInService(db, config);
@@ -222,6 +222,16 @@ export async function buildApp(
     req.user = session?.user;
     // Using Dendrop keeps you signed in: the cookie's end moves forward with the session's.
     if (token && session?.renewedMaxAgeSeconds && !req.headers.upgrade) setSessionCookie(ctx, reply, token, session.renewedMaxAgeSeconds);
+  });
+
+  // Only Dendrop's own pages (and DENDROP_FRAME_ANCESTORS) may show it in a frame: no clickjacking.
+  const frameRule = `frame-ancestors 'self'${config.frameAncestors.map((o) => ` ${o}`).join("")}`;
+  app.addHook("onSend", async (_req, reply, payload) => {
+    const csp = reply.getHeader("content-security-policy");
+    void reply.header("content-security-policy", csp ? `${String(csp)}; ${frameRule}` : frameRule);
+    // Older browsers only know X-Frame-Options, which can't list other sites.
+    if (!config.frameAncestors.length) void reply.header("x-frame-options", "SAMEORIGIN");
+    return payload;
   });
 
   // Open notification streams would keep the server from closing.

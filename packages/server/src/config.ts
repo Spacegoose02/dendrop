@@ -47,6 +47,18 @@ export interface ServerConfig {
   };
   /** "Sign in with Google": an OAuth client from Google Cloud. Off unless both are set. */
   google: { clientId: string; clientSecret: string };
+  /**
+   * Sites allowed to show Dendrop inside a frame (DENDROP_FRAME_ANCESTORS, space or comma
+   * separated, e.g. https://ha.example.com). Empty: only Dendrop's own pages, which stops other
+   * sites from hiding it in an invisible frame and tricking people into clicks (clickjacking).
+   */
+  frameAncestors: string[];
+  /**
+   * Which proxies' X-Forwarded-For to believe for the caller's address (DENDROP_TRUST_PROXY):
+   * true (any, the default), false (none), or the proxies' addresses and CIDR ranges, such as
+   * "172.18.0.0/16". The address is what the per-address sign-in limit counts.
+   */
+  trustProxy: boolean | string[];
 }
 
 export interface ApnsConfig {
@@ -106,7 +118,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       clientId: (env.DENDROP_GOOGLE_CLIENT_ID ?? "").trim(),
       clientSecret: (env.DENDROP_GOOGLE_CLIENT_SECRET ?? "").trim(),
     },
+    frameAncestors: frameAncestors(env.DENDROP_FRAME_ANCESTORS),
+    trustProxy: trustProxy(env.DENDROP_TRUST_PROXY),
   };
+}
+
+/** DENDROP_FRAME_ANCESTORS: origins (scheme://host[:port], a leading *. allowed) that may frame Dendrop. */
+export function frameAncestors(raw: string | undefined): string[] {
+  const list = (raw ?? "").split(/[\s,]+/).filter(Boolean);
+  for (const o of list) {
+    if (!/^https?:\/\/(\*\.)?[a-z0-9.-]+(:\d+)?$/i.test(o)) throw new Error(`DENDROP_FRAME_ANCESTORS: "${o}" isn't an origin like https://ha.example.com`);
+  }
+  return list;
+}
+
+/** DENDROP_TRUST_PROXY: true, false, or a list of addresses and CIDR ranges. */
+export function trustProxy(raw: string | undefined): boolean | string[] {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (!v || v === "true" || v === "yes" || v === "on") return true;
+  if (v === "false" || v === "no" || v === "off") return false;
+  return v.split(/[\s,]+/).filter(Boolean);
 }
 
 /**

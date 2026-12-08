@@ -111,7 +111,7 @@ function checkedLookup(allowPrivate: boolean) {
 }
 
 /** Checks a URL before any connection: scheme, port, no credentials, and IP literals. */
-export function checkUrl(raw: string, allowPrivate = false): URL {
+export function checkUrl(raw: string, allowPrivate = false, anyPort = false): URL {
   let url: URL;
   try {
     url = new URL(raw);
@@ -120,7 +120,7 @@ export function checkUrl(raw: string, allowPrivate = false): URL {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new BlockedError("Only http and https links");
   if (url.username || url.password) throw new BlockedError("Links with passwords aren't fetched");
-  if (url.port && !(allowPrivate || url.port === "80" || url.port === "443")) throw new BlockedError("Only the usual web ports");
+  if (url.port && !(allowPrivate || anyPort || url.port === "80" || url.port === "443")) throw new BlockedError("Only the usual web ports");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(host) && !allowPrivate && !isPublicAddress(host)) throw new BlockedError("That address is private");
   if (!allowPrivate && !isIP(host) && (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || !host.includes("."))) {
@@ -193,4 +193,60 @@ export async function safeFetch(raw: string, o: SafeFetchOptions): Promise<SafeR
     }
     return { status: r.status, contentType: r.contentType, body: r.body, url: url.toString() };
   }
+}
+
+export interface SafePostOptions {
+  headers: Record<string, string>;
+  body: string;
+  maxBytes: number;
+  timeoutMs?: number;
+  /** Let it reach private, loopback and local names (a super admin's choice, or tests). */
+  allowPrivate?: boolean;
+  /** Abort early, like fetch's signal. */
+  signal?: AbortSignal;
+}
+
+/**
+ * POSTs to an address someone typed in (a bot's events address), under the same rules as
+ * safeFetch, except that any port is allowed and redirects are never followed: a 3xx comes back
+ * as the answer. Unless allowPrivate, names that point at the server's own network are refused.
+ */
+export async function safePost(raw: string, o: SafePostOptions): Promise<{ status: number; contentType: string; body: Buffer }> {
+  const url = checkUrl(raw, o.allowPrivate, true);
+  return new Promise((resolve, reject) => {
+    const lib = url.protocol === "https:" ? https : http;
+    const timeoutMs = o.timeoutMs ?? 10_000;
+    const req = lib.request(
+      url,
+      {
+        method: "POST",
+        headers: { ...o.headers, "content-length": String(Buffer.byteLength(o.body)) },
+        lookup: checkedLookup(!!o.allowPrivate) as unknown as typeof dnsLookup,
+        agent: false,
+        timeout: timeoutMs,
+        signal: o.signal,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const contentType = String(res.headers["content-type"] ?? "").toLowerCase();
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (c: Buffer) => {
+          size += c.length;
+          if (size > o.maxBytes) {
+            req.destroy(new BlockedError("The answer is too big"));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on("end", () => resolve({ status, contentType, body: Buffer.concat(chunks) }));
+        res.on("error", reject);
+      },
+    );
+    const deadline = setTimeout(() => req.destroy(new Error("Timed out")), timeoutMs);
+    req.on("close", () => clearTimeout(deadline));
+    req.on("timeout", () => req.destroy(new Error("Timed out")));
+    req.on("error", reject);
+    req.end(o.body);
+  });
 }

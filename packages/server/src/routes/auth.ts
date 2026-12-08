@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isHexColor, isReservedUsername, isUsername, LIMITS, usernameProblem, type AuthInfo, type UsernameCheck, type ServerInfo, type TwoFactorChallenge } from "@dendrop/shared";
 import { requireUser, type Context } from "../app.js";
@@ -41,6 +42,28 @@ export function checkNew(ctx: Context, body: Credentials): { username: string; p
 export function setSessionCookie(ctx: Context, reply: FastifyReply, token: string, maxAgeSeconds: number): void {
   const secure = ctx.config.publicUrl.startsWith("https://") || !!ctx.config.tls;
   void reply.setCookie(SESSION_COOKIE, token, { path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: maxAgeSeconds });
+}
+
+/** The cookie that ties a TinyAuth or Google round trip to the browser that started it. */
+export const SIGNIN_COOKIE = "dendrop_signin";
+const SIGNIN_PATH = "/api/auth/";
+
+/**
+ * Starts tying a sign-in round trip to this browser: sets a short-lived cookie and returns its
+ * value, for OidcService.start. Only when the request came in on DENDROP_PUBLIC_URL's address,
+ * because the callback lands there and a cookie set on another address (the LAN IP) wouldn't
+ * come back with it; those sign-ins carry on unbound, as before.
+ */
+export function bindSignIn(ctx: Context, req: FastifyRequest, reply: FastifyReply): string | undefined {
+  if (!ctx.config.publicUrl) return undefined;
+  const pub = new URL(ctx.config.publicUrl);
+  if (req.host !== pub.host) {
+    req.log.warn({ host: req.host, publicUrl: ctx.config.publicUrl }, "sign-in started on another address than DENDROP_PUBLIC_URL, so it can't be tied to this browser");
+    return undefined;
+  }
+  const key = randomBytes(24).toString("base64url");
+  void reply.setCookie(SIGNIN_COOKIE, key, { path: SIGNIN_PATH, httpOnly: true, sameSite: "lax", secure: pub.protocol === "https:", maxAge: 600 });
+  return key;
 }
 
 /** Starts a session for `user` and sets its cookie. */
@@ -130,13 +153,15 @@ export function authRoutes(app: FastifyInstance, ctx: Context): void {
   ] as const) {
     app.get<{ Querystring: { returnTo?: string } }>(`/api/auth/${path}/start`, async (req, reply) => {
       if (!service.enabled) throw new HttpError(404, `Sign-in with ${service.name} isn't set up`);
-      return reply.redirect(await service.start(req.query.returnTo ?? "/"));
+      return reply.redirect(await service.start(req.query.returnTo ?? "/", undefined, bindSignIn(ctx, req, reply)));
     });
 
     app.get(`/api/auth/${path}/callback`, async (req, reply) => {
       if (!service.enabled) throw new HttpError(404, `Sign-in with ${service.name} isn't set up`);
       try {
-        const { user, returnTo, linked, moveOffer } = await service.finish(new URL(req.url, config.publicUrl));
+        const browserKey = req.cookies[SIGNIN_COOKIE];
+        void reply.clearCookie(SIGNIN_COOKIE, { path: SIGNIN_PATH });
+        const { user, returnTo, linked, moveOffer } = await service.finish(new URL(req.url, config.publicUrl), browserKey);
         const to = safeReturn(returnTo);
         const join = to.includes("?") ? "&" : "?";
         // The login is on another account: back to the app, which offers to move it here.
