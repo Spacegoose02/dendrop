@@ -236,7 +236,9 @@ export class OidcService {
 
 /** Only paths on this server; "//host" would leave it. */
 export function safeReturn(returnTo: string): string {
-  return returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/";
+  // Browsers read a backslash as "/", so "/\evil.com" would be "//evil.com": another site.
+  // Browsers also drop tabs and newlines, so "/\t/evil.com" is refused as well.
+  return returnTo.startsWith("/") && !/^\/[\/\\]/.test(returnTo) && !/[\u0000-\u001f\\]/.test(returnTo) ? returnTo : "/";
 }
 
 /** A username like the one wanted, made valid and not taken. */

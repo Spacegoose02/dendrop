@@ -303,6 +303,12 @@ export function dmRoutes(app: FastifyInstance, ctx: Context): void {
     const { body, files } = msg;
     let m;
     try {
+      // The kids guard checks JSON messages before they're read; a message with files is only
+      // read here, so its text gets the same family filter now.
+      if (me.isKid && req.isMultipart() && !msg.keyVersion && typeof body === "string" && body && ctx.family.blocksText(me.id, body)) {
+        ctx.family.alert(me.id, "profanity", { conversationId: cid });
+        throw new HttpError(400, "That message has a word your family filter blocks");
+      }
       // Server channels: automod checks it first (and may block it or time the sender out).
       ctx.automod.checkMessage(cid, me, body);
       const canMentionEveryone = ctx.canMentionEveryone?.(cid, me.id) ?? true;
