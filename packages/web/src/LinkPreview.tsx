@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { LIMITS, type LinkPreview } from "@dendrop/shared";
 import { api } from "./api.ts";
 import { linksIn } from "./markdown.tsx";
@@ -79,7 +79,7 @@ function fetchPreview(url: string): Promise<LinkPreview | null> {
 }
 
 /** Cards for the first few links in a message. `mask` hides words a kid's family filter blocks. */
-export function LinkPreviews({ text, encrypted, mask }: { text: string; encrypted: boolean; mask?: (s: string) => string }) {
+export const LinkPreviews = memo(function LinkPreviews({ text, encrypted, mask }: { text: string; encrypted: boolean; mask?: (s: string) => string }) {
   const on = usePreviewsEnabled();
   const inEncrypted = useSyncExternalStore(subscribe, previewsInEncrypted);
   const urls = on && (!encrypted || inEncrypted) ? linksIn(text).slice(0, LIMITS.previewsPerMessage) : [];
@@ -91,7 +91,7 @@ export function LinkPreviews({ text, encrypted, mask }: { text: string; encrypte
       ))}
     </div>
   );
-}
+});
 
 function PreviewCard({ url, mask = (s) => s }: { url: string; mask?: (s: string) => string }) {
   const [p, setP] = useState<LinkPreview | null>(null);

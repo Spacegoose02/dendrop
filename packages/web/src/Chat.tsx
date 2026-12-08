@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { draftFor, keepDraft } from "./drafts.ts";
 import {
   findBlockedWords,
   INLINE_IMAGE_TYPES,
@@ -143,8 +144,11 @@ export function Chat({
   /** Set when this is a kid account: the family filter and whether chat time is on. */
   kid?: { rules: KidRules; status: KidStatus } | null;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => draftFor(conversation.id));
+  useEffect(() => keepDraft(conversation.id, draft), [conversation.id, draft]);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  /** Scrolled well up from the newest message: offers a way back down. */
+  const [scrolledUp, setScrolledUp] = useState(false);
   /** The message being answered, and whether its author gets pinged. */
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [replyPing, setReplyPing] = useState(true);
@@ -245,7 +249,7 @@ export function Chat({
   const report = (type: "profanity" | "help") =>
     api(`/api/family/alerts`, { body: { type, conversationId: conversation.id } }).catch(() => {});
 
-  const members = new Map(conversation.members.map((m) => [m.id, m]));
+  const members = useMemo(() => new Map(conversation.members.map((m) => [m.id, m])), [conversation.members]);
   const colorsOf = useColors();
   const others = conversation.members.filter((m) => m.id !== me.id);
   const title = conversationTitle(conversation, me.id);
@@ -362,7 +366,9 @@ export function Chat({
   const onScroll = () => {
     const el = listRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottom.current = fromBottom < 80;
+    setScrolledUp(fromBottom > el.clientHeight);
     if (el.scrollTop < 60 && history?.hasMore && !loadingOlder) void loadOlder();
   };
 
@@ -685,10 +691,11 @@ export function Chat({
       setError((err as Error).message);
     }
   };
-  const nameOf = (id: number) => members.get(id)?.displayName ?? "Someone";
+  // Stable between renders so the memoized message parts (Markdown, link previews) skip re-rendering.
+  const nameOf = useCallback((id: number) => members.get(id)?.displayName ?? "Someone", [members]);
   const keywords = useNotificationSettings().keywords;
   const mine_ = (m: ChatMessage) => m.authorId === me.id && !m.webhook;
-  const maskText = (t: string) => (filter ? maskBlockedWords(t, filter) : t);
+  const maskText = useCallback((t: string) => (filter ? maskBlockedWords(t, filter) : t), [filter]);
   /** Save to Racky: your own Racky address, set in Settings → Racky on this device. Not for kid accounts. */
   const rackyAt = useRackyAddress();
   const [rackyBusy, setRackyBusy] = useState<number | null>(null);
@@ -1169,6 +1176,20 @@ export function Chat({
             </div>
           );
         })}
+        {scrolledUp && (
+          <button
+            className="jump-present"
+            onClick={() => {
+              const el = listRef.current;
+              if (!el) return;
+              stickToBottom.current = true;
+              setScrolledUp(false);
+              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            }}
+          >
+            Jump to newest ↓
+          </button>
+        )}
       </div>
 
       {historyOf && (

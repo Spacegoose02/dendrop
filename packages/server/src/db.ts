@@ -1005,6 +1005,15 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, id)
   );
   `,
+  `
+  -- Indexes for columns that point at a message. Deleting a message (or a channel, thread or
+  -- server full of them) looks each of these up, which scanned the whole table without one.
+  CREATE INDEX messages_reply_to ON messages(reply_to_id) WHERE reply_to_id IS NOT NULL;
+  CREATE INDEX saved_messages_message ON saved_messages(message_id);
+  CREATE INDEX reminders_message ON reminders(message_id);
+  CREATE INDEX bot_interactions_message ON bot_interactions(message_id);
+  CREATE INDEX reports_message ON reports(message_id) WHERE message_id IS NOT NULL;
+  `,
 ];
 
 export function now(): string {

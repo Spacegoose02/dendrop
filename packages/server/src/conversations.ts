@@ -763,9 +763,9 @@ export class ConversationRepo {
            (SELECT COUNT(*) FROM (SELECT 1 FROM messages m
               WHERE m.conversation_id = cm.conversation_id AND m.id > r.since AND m.deleted_at IS NULL
                 AND (m.author_id != cm.user_id OR m.webhook_id IS NOT NULL) LIMIT 100)) AS n,
-           (SELECT COUNT(*) FROM messages m
+           (SELECT COUNT(*) FROM (SELECT 1 FROM messages m
               WHERE m.conversation_id = cm.conversation_id AND m.id > r.since AND m.deleted_at IS NULL AND m.author_id != cm.user_id
-                AND (m.mentions_everyone = 1 OR EXISTS (SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = cm.user_id))) AS pings
+                AND (m.mentions_everyone = 1 OR EXISTS (SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = cm.user_id)) LIMIT 100)) AS pings
          FROM conversation_members cm
          JOIN (SELECT conversation_id, user_id,
                  CASE WHEN unread_from IS NOT NULL THEN MIN(COALESCE(last_read_message_id, 0), unread_from - 1) ELSE COALESCE(last_read_message_id, 0) END AS since

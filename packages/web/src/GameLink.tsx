@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect, useState } from "react";
 import type { LootdenGame, LootdenPc } from "@dendrop/shared";
 import { api } from "./api.ts";
 
@@ -38,7 +38,7 @@ const load = (id: string) => {
 const size = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
 
 /** Cards for the LootDen games a message links to. */
-export function GameLinks({ text }: { text: string }) {
+export const GameLinks = memo(function GameLinks({ text }: { text: string }) {
   const base = useContext(LootdenUrlContext);
   const ids = lootdenGameIds(text, base);
   if (!ids.length) return null;
@@ -49,7 +49,7 @@ export function GameLinks({ text }: { text: string }) {
       ))}
     </div>
   );
-}
+});
 
 function GameCard({ id }: { id: string }) {
   const [game, setGame] = useState<LootdenGame | null | undefined>(undefined);

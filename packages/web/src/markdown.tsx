@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { RichText } from "./expressions.tsx";
 import { type Align, fitRow, highlight, linkNeedsHost, MAX_TABLE_COLS, MAX_TABLE_ROWS, safeHttpUrl, splitTableRow, tableStartsAt } from "./markdown-syntax.ts";
 
@@ -24,14 +24,15 @@ export interface MarkdownProps {
 /** Characters that mean the text has some formatting; plain text skips the parser. */
 const SPECIAL = /[*_~`|>#\\<@-]|https?:\/\/|^\s*\d+\.\s/m;
 
-export function Markdown({ text, nameOf, meId, inline }: MarkdownProps): ReactNode {
+/** Memoized: a chat re-renders on every keystroke in the composer, and parsing each message again is the costly part. */
+export const Markdown = memo(function Markdown({ text, nameOf, meId, inline }: MarkdownProps): ReactNode {
   if (!SPECIAL.test(text)) return <RichText text={text} inline={inline} />;
   const ctx: Ctx = { nameOf, meId, key: 0 };
   if (inline) return <>{parseInline(text.replace(/\n+/g, " "), ctx)}</>;
   // A message of only emoji still shows them big.
   if (!/[*_~`|>#\\]|https?:\/\/|<@|@everyone/.test(text)) return <RichText text={text} />;
   return <>{parseBlocks(text, ctx)}</>;
-}
+});
 
 interface Ctx {
   nameOf?: (userId: number) => string | undefined;
