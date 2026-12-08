@@ -153,8 +153,8 @@ export async function buildApp(
   // Built-in HTTPS (config.tls) is the same app on an https server; the types are the plain one's.
   const app = (
     config.tls
-      ? Fastify({ logger, trustProxy: true, https: readTls(config.tls) })
-      : Fastify({ logger, trustProxy: true })
+      ? Fastify({ logger, trustProxy: true, rewriteUrl: canonicalUrl, https: readTls(config.tls) })
+      : Fastify({ logger, trustProxy: true, rewriteUrl: canonicalUrl })
   ) as unknown as FastifyInstance;
   const users = new UserRepo(db);
   const signin = new SignInService(db, config);
@@ -334,6 +334,26 @@ function gatewayRoute(app: FastifyInstance, ctx: Context): void {
       if (lastConnection) for (const fn of ctx.onPresence) fn(user.id, false);
     });
   });
+}
+
+/**
+ * The request's address with needless %-escapes in its path undone (%6D is "m", %31 is "1").
+ * The router decodes those before matching, but the guards that check req.url against patterns
+ * (kids' rules, read-only channels, slowmode, spam limits) see what was sent: without this,
+ * /api/conversations/1/%6Dessages reaches the messages route and slips past every one of them.
+ * Only letters, digits, - _ and ~ are decoded (not ".", so no ".." segments appear), which
+ * never changes which route matches or what its params are. The query string is left alone.
+ */
+export function canonicalUrl(req: { url?: string }): string {
+  const url = req.url ?? "/";
+  const q = url.indexOf("?");
+  const pathPart = q < 0 ? url : url.slice(0, q);
+  if (!pathPart.includes("%")) return url;
+  const fixed = pathPart.replace(/%([0-9a-fA-F]{2})/g, (esc, hex: string) => {
+    const ch = String.fromCharCode(parseInt(hex, 16));
+    return /[A-Za-z0-9_~-]/.test(ch) ? ch : esc.toUpperCase();
+  });
+  return q < 0 ? fixed : fixed + url.slice(q);
 }
 
 export function originAllowed(req: FastifyRequest, config: ServerConfig): boolean {
