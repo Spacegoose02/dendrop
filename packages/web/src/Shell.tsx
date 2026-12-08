@@ -61,11 +61,9 @@ import { useVoiceKeybinds } from "./keybinds.ts";
 import { keyring, loadIdentity, reveal, type Identity } from "./e2ee.ts";
 import { keepMessages, setMessageStoreOwner } from "./messageStore.ts";
 import { conversationTitle, upsert, type History } from "./util.ts";
-import { AdminDialog } from "./Admin.tsx";
 import { loadBlocked, setBlocked } from "./Safety.tsx";
 import { ActivityContext, ActivityLine, ChoresContext } from "./activity.tsx";
 import { LootdenUrlContext } from "./GameLink.tsx";
-import { FamilyDialog } from "./Family.tsx";
 import { ChannelDialog, CreateServer, Directory, InviteDialog, InviteLinkDialog, ServerIcon, ServerSettings, ServerSidebar, type SettingsTab } from "./Servers.tsx";
 import { can } from "./roles.ts";
 import { ExpressionsContext } from "./expressions.tsx";
@@ -78,6 +76,9 @@ import { playSoundboard } from "./soundboard.ts";
 // The call code (LiveKit) is big, so it only loads when a call starts.
 const CallPanel = lazy(() => import("./CallPanel.tsx").then((m) => ({ default: m.CallPanel })));
 const VoicePanel = lazy(() => import("./VoicePanel.tsx").then((m) => ({ default: m.VoicePanel })));
+// Rarely opened dialogs load on first use, keeping them out of the start-up bundle.
+const AdminDialog = lazy(() => import("./Admin.tsx").then((m) => ({ default: m.AdminDialog })));
+const FamilyDialog = lazy(() => import("./Family.tsx").then((m) => ({ default: m.FamilyDialog })));
 
 export type View =
   | { kind: "friends" }
@@ -1411,6 +1412,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
         </div>
       )}
       {showFamily && (
+        <Suspense fallback={null}>
         <FamilyDialog
           me={me}
           family={family}
@@ -1420,6 +1422,7 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           onClose={() => setShowFamily(false)}
           onChanged={() => void loadFamily()}
         />
+        </Suspense>
       )}
       {me.couplesKit && !me.isKid && <LoveNotePopup me={me} conversations={conversations} />}
       {/* A first TinyAuth or Google sign-in picks a username before setting up encryption. */}
@@ -1540,7 +1543,11 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           }}
         />
       )}
-      {serverDialog?.kind === "admin" && <AdminDialog version={adminVersion} onClose={() => setServerDialog(null)} />}
+      {serverDialog?.kind === "admin" && (
+        <Suspense fallback={null}>
+          <AdminDialog version={adminVersion} onClose={() => setServerDialog(null)} />
+        </Suspense>
+      )}
       {serverDialog?.kind === "invite" && dialogServer && <InviteDialog server={dialogServer} friends={friends} onClose={() => setServerDialog(null)} />}
       {serverDialog?.kind === "channel" && dialogServer && (
         <ChannelDialog
