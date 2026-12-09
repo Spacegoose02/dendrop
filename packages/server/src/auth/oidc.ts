@@ -11,6 +11,13 @@ interface Pending {
   expires: number;
   /** Set when a signed-in person is linking this provider to their account. */
   linkUserId?: number;
+  /**
+   * The random value put in the browser's sign-in cookie when the round trip started. The
+   * callback must bring the same one, so a callback link made by someone else (to sign a victim
+   * in to the attacker's account) is refused. Unset when the cookie can't come back: the round
+   * trip started on another address than DENDROP_PUBLIC_URL, where the callback lands.
+   */
+  browserKey?: string;
 }
 
 /** A login someone proved they own, that another Dendrop account already has: they can move it. */
@@ -87,13 +94,13 @@ export class OidcService {
     return this.configPromise;
   }
 
-  async start(returnTo = "/", linkUserId?: number): Promise<string> {
+  async start(returnTo = "/", linkUserId?: number, browserKey?: string): Promise<string> {
     const cfg = await this.discover();
     const verifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
     const now = Date.now();
     for (const [k, v] of this.pending) if (v.expires < now) this.pending.delete(k);
-    this.pending.set(state, { verifier, returnTo: safeReturn(returnTo), expires: now + 10 * 60_000, linkUserId });
+    this.pending.set(state, { verifier, returnTo: safeReturn(returnTo), expires: now + 10 * 60_000, linkUserId, browserKey });
     return client
       .buildAuthorizationUrl(cfg, {
         redirect_uri: this.redirectUri,
@@ -109,12 +116,13 @@ export class OidcService {
    * Finishes the round trip. A sign-in returns the local account (made on first sign-in when
    * allowed); a link adds this provider to the account that started it.
    */
-  async finish(callbackUrl: URL): Promise<{ user: UserRecord; returnTo: string; linked: boolean; moveOffer?: string }> {
+  async finish(callbackUrl: URL, browserKey?: string): Promise<{ user: UserRecord; returnTo: string; linked: boolean; moveOffer?: string }> {
     const cfg = await this.discover();
     const state = callbackUrl.searchParams.get("state") ?? "";
     const pending = this.pending.get(state);
     this.pending.delete(state);
     if (!pending || pending.expires < Date.now()) throw new Error("The sign-in expired or was started elsewhere; try again");
+    if (pending.browserKey && pending.browserKey !== browserKey) throw new Error("This sign-in was started in another browser; try again");
     const tokens = await client.authorizationCodeGrant(cfg, callbackUrl, { pkceCodeVerifier: pending.verifier, expectedState: state });
     let claims: Record<string, unknown> = { ...(tokens.claims() ?? {}) };
     if (tokens.access_token && claims.sub) {

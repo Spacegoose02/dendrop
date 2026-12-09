@@ -36,6 +36,17 @@ export function AdminBotsSection() {
             <span className="muted small">Anyone who runs a server can add bots their makers marked public. Off: bots only go in their maker's servers (ones already added stay).</span>
           </span>
         </label>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.settings.localAddresses}
+            onChange={(e) => void act(() => api<AdminBots>("/api/admin/bots", { method: "PUT", body: { localAddresses: e.target.checked } }))}
+          />
+          <span>
+            <strong>Bots may use local addresses</strong>
+            <span className="muted small">Lets a bot's events address be on this server's own network (localhost, your LAN, other containers). Turn on only if everyone who can make bots is trusted: they could reach your router or other machines.</span>
+          </span>
+        </label>
       </div>
       {error && <p className="error small">{error}</p>}
       {view.bots.length === 0 && <p className="muted small">No bots yet.</p>}
