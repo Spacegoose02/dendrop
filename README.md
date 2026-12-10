@@ -8,6 +8,9 @@ See [the roadmap](docs/ROADMAP.md) for what's done, what's in progress and what'
 
 ## Guides
 
+New to Dendrop? Start with the **[user guide](docs/guide/README.md)**: a picture-by-picture tour
+of everything from signing in to kid accounts. The pages below have the details.
+
 **Chatting**
 
 - [docs/MESSAGES.md](docs/MESSAGES.md): search, replies, mentions, notification settings, formatting, link previews and Notes to self
