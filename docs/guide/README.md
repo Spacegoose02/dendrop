@@ -184,6 +184,11 @@ care about, like "game night" or your nickname, without an @mention.
 
 ![Keyword alerts](images/msg-keyword-alerts.png)
 
+While Dendrop is open, a message in a chat you're not looking at plays a short sound (a brighter
+one when you're mentioned). It follows the 🔔 setting and Do Not Disturb, and you can switch it
+off under **Settings → Notifications → Sounds**. In the background, your notifications make
+their own sound instead.
+
 ### Send later
 
 Type a message and press 🕒 next to Send: in 20 minutes, in an hour, this evening, tomorrow

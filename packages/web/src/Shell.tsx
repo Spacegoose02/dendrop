@@ -27,6 +27,7 @@ import type {
   VoiceJoin,
 } from "@dendrop/shared";
 import { isVoiceKind, matchesKeyword } from "@dendrop/shared";
+import { dndOn, messageSound } from "./messageSound.ts";
 import { api, connectGateway, logout } from "./api.ts";
 import { loadBoot, saveBoot, unreadList } from "./boot.ts";
 import { useBack, usePhoneLayout } from "./back.ts";
@@ -117,6 +118,9 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
     return b && b.me.id === initialMe.id ? b : null;
   });
   const [me, setMe] = useState(initialMe);
+  /** The latest `me`, for the gateway handler (Do Not Disturb for the message sound). */
+  const meRef = useRef(me);
+  meRef.current = me;
   setMessageStoreOwner(me.id);
   // The server's answer to "who am I" arrives after a start from saved data: take it in.
   const firstMe = useRef(initialMe);
@@ -467,9 +471,19 @@ export function Shell({ me: initialMe, onSignedOut }: { me: Me; onSignedOut: () 
           };
           // The server can't read encrypted messages, so keyword alerts for those are checked
           // here, once the message is open: a hit counts like a mention.
+          const sound = (notify: boolean, pinged: boolean) =>
+            messageSound(m.conversationId, { own: own || !!m.deleted, notify, viewingChat: viewConversation(viewRef.current, serversRef.current) === m.conversationId }, pinged);
           if (m.keyVersion && !m.deleted && !own && !e.mentioned) {
-            void revealed.then((shown) => countUnread(!shown.locked && matchesKeyword(shown.text, notificationSettings().keywords)));
-          } else countUnread(!!e.mentioned);
+            void revealed.then((shown) => {
+              const keyword = !shown.locked && matchesKeyword(shown.text, notificationSettings().keywords);
+              countUnread(keyword);
+              // The server couldn't see the keyword, so with "Only @mentions" it said not to notify.
+              sound(e.notify !== false || (keyword && !e.muted && !dndOn(meRef.current)), keyword);
+            });
+          } else {
+            countUnread(!!e.mentioned);
+            sound(e.notify !== false, !!e.mentioned);
+          }
           break;
         }
         case "notifications.updated":

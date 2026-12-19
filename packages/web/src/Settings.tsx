@@ -22,6 +22,7 @@ import { useBack } from "./back.ts";
 import { SignInSection } from "./SignIns.tsx";
 import { ProfileEditor } from "./Profile.tsx";
 import { AudioSettings } from "./AudioSettings.tsx";
+import { playSound, saveAudio, useAudioPrefs } from "./audio.ts";
 import { KeywordAlertsSection } from "./notify.tsx";
 import { useColors } from "./colors.ts";
 import { securityCode } from "./e2ee.ts";
@@ -298,6 +299,7 @@ function SettingsPage({
       return (
         <>
           <DeviceNotificationsSection />
+          <MessageSoundSection />
           <KeywordAlertsSection />
         </>
       );
@@ -578,6 +580,34 @@ function DeviceNotificationsSection() {
         <p className="muted small">{note[state]}</p>
       )}
       {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+/** Settings, Notifications: the sound for new messages while Dendrop is open. Saved on this device. */
+function MessageSoundSection() {
+  const prefs = useAudioPrefs();
+  return (
+    <section>
+      <h3>Sounds</h3>
+      <label className="toggle">
+        <input type="checkbox" checked={prefs.messageSounds} onChange={(e) => saveAudio({ messageSounds: e.target.checked })} />
+        <span>
+          <strong>Play a sound for new messages</strong>
+          <span className="muted small">
+            While Dendrop is open, for messages in chats other than the one you're looking at, with a brighter one when you're mentioned. Follows each
+            chat's 🔔 setting and Do Not Disturb. In the background your notifications make their own sound.
+          </span>
+        </span>
+      </label>
+      <div className="row">
+        <button type="button" onClick={() => playSound("message", { ...prefs, messageSounds: true })}>
+          Play message sound
+        </button>
+        <button type="button" onClick={() => playSound("mention", { ...prefs, messageSounds: true })}>
+          Play mention sound
+        </button>
+      </div>
     </section>
   );
 }

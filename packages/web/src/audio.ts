@@ -35,6 +35,8 @@ export interface AudioPrefs {
   duckLevel: number;
   /** Ask the network to put voice first (DSCP marking, where the system honors it). */
   qos: boolean;
+  /** A short sound when a message comes in while Dendrop is open (see messageSound.ts). */
+  messageSounds: boolean;
 }
 
 export const DEFAULT_AUDIO: AudioPrefs = {
@@ -51,6 +53,7 @@ export const DEFAULT_AUDIO: AudioPrefs = {
   duckMe: false,
   duckLevel: 35,
   qos: true,
+  messageSounds: true,
 };
 
 const KEY = "dendrop.audio";
@@ -361,7 +364,7 @@ export class VoiceGate {
 
 // ---- Sounds ----------------------------------------------------------------------------
 
-export type SoundName = "mute" | "unmute" | "deafen" | "undeafen" | "join" | "leave";
+export type SoundName = "mute" | "unmute" | "deafen" | "undeafen" | "join" | "leave" | "message" | "mention";
 
 /** Each sound is a couple of soft notes, made on the spot: no audio files. */
 const NOTES: Record<SoundName, number[]> = {
@@ -371,6 +374,8 @@ const NOTES: Record<SoundName, number[]> = {
   undeafen: [260, 390, 520],
   join: [523, 784],
   leave: [784, 523],
+  message: [880, 1175],
+  mention: [988, 1319, 1568],
 };
 
 let soundCtx: AudioContext | null = null;
@@ -401,8 +406,12 @@ export function outputNode(ctx: AudioContext, prefs: AudioPrefs, gain: number, s
   return out;
 }
 
+/**
+ * Plays one of the little sounds. Voice sounds follow the "sounds" switch; the message and
+ * mention sounds follow "messageSounds" instead.
+ */
 export function playSound(name: SoundName, prefs: AudioPrefs = loadAudio()): void {
-  if (!prefs.sounds) return;
+  if (!(name === "message" || name === "mention" ? prefs.messageSounds : prefs.sounds)) return;
   try {
     const ctx = soundContext();
     const out = outputNode(ctx, prefs, 0.12, 1);
