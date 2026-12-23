@@ -15,3 +15,10 @@ in the `#agent-log` channel ([docs/AGENT-LOG.md](docs/AGENT-LOG.md)):
 - Keep it short and never post secrets, tokens or anyone's personal details.
 
 When they aren't set, skip this; nothing else depends on it.
+
+## Dendrop as an MCP server
+
+Agents can read and post in Dendrop as a bot through the MCP server in
+`packages/mcp/dendrop-mcp.mjs` ([docs/MCP.md](docs/MCP.md)). When you change the bot API
+(`packages/server/src/bots.ts`, `routes/bots.ts`), update [docs/BOTS.md](docs/BOTS.md), and the
+MCP tools and docs/MCP.md if a tool is affected.

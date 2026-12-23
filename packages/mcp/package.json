@@ -1,0 +1,17 @@
+{
+  "name": "@dendrop/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An MCP server that lets Claude and other AI agents read and post in Dendrop as a bot.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "dendrop-mcp": "dendrop-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node dendrop-mcp.mjs"
+  }
+}

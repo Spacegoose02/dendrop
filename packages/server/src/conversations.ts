@@ -399,10 +399,19 @@ export class ConversationRepo {
     return this.get(id, me)!;
   }
 
-  /** Messages, newest page first, returned oldest to newest. `before` pages further back. */
-  messages(conversationId: number, before?: number, limit: number = LIMITS.pageSize): Message[] {
+  /**
+   * Messages, newest page first, returned oldest to newest. `before` pages further back; `after`
+   * gives the oldest page after that message instead, for catching up from where you left off.
+   */
+  messages(conversationId: number, before?: number, limit: number = LIMITS.pageSize, after?: number): Message[] {
     // A limit that isn't a number (`?limit=abc`) falls back to a page, rather than reaching SQLite as NaN.
     const n = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 100)) : LIMITS.pageSize;
+    if (after !== undefined) {
+      const rows = this.db
+        .prepare("SELECT * FROM messages WHERE conversation_id = ? AND id > ? AND id < ? ORDER BY id ASC LIMIT ?")
+        .all(conversationId, after, before ?? Number.MAX_SAFE_INTEGER, n) as unknown as MessageRow[];
+      return this.withAttachments(rows);
+    }
     const rows = (
       before
         ? this.db.prepare("SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?").all(conversationId, before, n)

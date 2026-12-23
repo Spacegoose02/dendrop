@@ -12,13 +12,17 @@ import {
   type InteractionResponse,
   type Message,
   type MessageButton,
+  type MessageInPlace,
   type NewBotToken,
+  type Reaction,
   type ServerEvent,
+  type Thread,
 } from "@dendrop/shared";
 import type { AutomodService } from "./automod.js";
 import { ConversationRepo, cleanBody } from "./conversations.js";
 import { now, tx, type Db } from "./db.js";
 import { HttpError } from "./errors.js";
+import { ExpressionRepo } from "./expressions.js";
 import type { FamilyService } from "./family.js";
 import { FriendRepo } from "./friends.js";
 import type { Gateway } from "./gateway.js";
@@ -27,10 +31,22 @@ import type { NotificationService } from "./notifications.js";
 import type { PushService } from "./push.js";
 import { BlockedError, checkUrl, safePost } from "./safe-fetch.js";
 import { ServerRepo } from "./servers.js";
+import { ThreadRepo } from "./threads.js";
 import { pictureUrl, toPublic, type UserRecord, type UserRepo } from "./users.js";
 
 /** Same shape as LootDen's: just enough of fetch, swapped out in tests. */
 export type BotFetch = LootdenFetch;
+
+/** A message as a bot gets it in history: with who wrote it, so it needn't look people up. */
+export type BotMessage = Message & { author: { id: number; username: string; displayName: string } | null };
+
+/** Where a bot is posting: a channel, or a thread off one. */
+interface Place {
+  conversationId: number;
+  serverId: number;
+  channelId: number;
+  threadId: number | null;
+}
 
 interface BotRow {
   user_id: number;
@@ -152,6 +168,10 @@ export class BotService {
   private readonly servers: ServerRepo;
   private readonly fetchImpl: BotFetch;
   private readonly convos: ConversationRepo;
+  private readonly threads: ThreadRepo;
+  private readonly expressions: ExpressionRepo;
+  /** Runs after the bot posts a message, before it's delivered (thread counts; set by the routes). */
+  onMessageCreated: (m: Message) => void = () => {};
   /** Recent posts per bot, for the per-minute limits: all of them, and per server ("botId:serverId"). */
   private readonly posts = new Map<number, number[]>();
   private readonly serverPosts = new Map<string, number[]>();
@@ -175,6 +195,8 @@ export class BotService {
   ) {
     this.servers = new ServerRepo(db, users);
     this.convos = new ConversationRepo(db, users, new FriendRepo(db, users));
+    this.threads = new ThreadRepo(db, this.servers, this.convos);
+    this.expressions = new ExpressionRepo(db);
     this.fetchImpl = fetchImpl ?? guardedFetch(() => this.settings().localAddresses);
   }
 
@@ -461,20 +483,37 @@ export class BotService {
 
   // ---- Events -------------------------------------------------------------------------
 
-  /** Whether a bot should get this event: its kinds only, and other people's messages only when it reads messages. */
-  private wants(botId: number, event: ServerEvent): boolean {
+  /**
+   * Whether a message speaks to the bot: it @mentions it, or replies to one of its messages.
+   * @everyone doesn't count. Someone who does this is talking to the bot, so it hears these even
+   * where it doesn't read messages, the way a person hears their name.
+   */
+  private addressedTo(botId: number, m: Message): boolean {
+    if (m.deleted || m.authorId === botId) return false;
+    return !!m.mentions?.includes(botId) || m.replyTo?.authorId === botId;
+  }
+
+  /**
+   * Whether a bot should get this event: its kinds only, and other people's messages only when
+   * it reads messages there or they speak to it. `mentionsOnly` narrows messages to the ones
+   * that speak to it (an agent that only answers when asked).
+   */
+  private wants(botId: number, event: ServerEvent, mentionsOnly = false): boolean {
     if (!BOT_EVENTS.has(event.type)) return false;
     if (event.type === "message.created" || event.type === "message.updated") {
-      return event.message.authorId === botId || this.readsIn(botId, event.message.conversationId);
+      const m = event.message;
+      if (this.addressedTo(botId, m)) return true;
+      if (mentionsOnly) return false;
+      return m.authorId === botId || this.readsIn(botId, m.conversationId);
     }
     return true;
   }
 
   /** Sends a bot's events to a gateway connection. Returns a function that stops it. */
-  connect(botId: number, send: (event: ServerEvent) => void): () => void {
+  connect(botId: number, send: (event: ServerEvent) => void, opts: { mentionsOnly?: boolean } = {}): () => void {
     this.connections.set(botId, (this.connections.get(botId) ?? 0) + 1);
     const off = this.gateway.addSink(botId, (e) => {
-      if (this.wants(botId, e)) send(e);
+      if (this.wants(botId, e, opts.mentionsOnly)) send(e);
     });
     return () => {
       off();
@@ -553,28 +592,176 @@ export class BotService {
     return c;
   }
 
-  messages(bot: UserRecord, channelId: number, before?: number, limit?: number): Array<Message & { author: { id: number; username: string; displayName: string } | null }> {
-    const c = this.channel(bot, channelId);
+  /** A thread off a channel the bot can see, or a 404. */
+  thread(bot: UserRecord, threadId: number): Thread {
+    return this.threads.get(threadId, bot.id);
+  }
+
+  /** Where a conversation the bot is in lives: a channel or a thread off one, or a 404. */
+  private place(bot: UserRecord, conversationId: number): Place {
+    if (!this.convos.isMember(conversationId, bot.id)) throw new HttpError(404, "No such channel");
+    const channel = this.servers.channelForConversation(conversationId);
+    if (channel) return { conversationId, serverId: channel.serverId, channelId: channel.id, threadId: null };
+    const thread = this.threads.forConversation(conversationId);
+    if (thread) return { conversationId, serverId: thread.serverId, channelId: thread.channelId, threadId: thread.id };
+    throw new HttpError(404, "No such channel");
+  }
+
+  /** Throws unless the bot reads messages in this server: it asks, and the server allows it. */
+  private assertReads(bot: UserRecord, serverId: number): void {
     if (!this.row(bot.id)?.reads_messages) throw new HttpError(403, "This bot doesn't read messages; its owner can turn that on");
-    if (!this.servers.botReads(c.serverId, bot.id)) throw new HttpError(403, "This server doesn't let the bot read messages; its owner or admins can allow it in Server settings, Bots");
-    // Who wrote each one, so a bot can show the history without looking people up.
-    return this.convos.messages(c.conversationId, before, limit).map((m) => {
-      const u = this.users.byId(m.authorId);
-      return { ...m, author: u ? { id: u.id, username: u.username, displayName: u.displayName } : null };
+    if (!this.servers.botReads(serverId, bot.id)) throw new HttpError(403, "This server doesn't let the bot read messages; its owner or admins can allow it in Server settings, Bots");
+  }
+
+  /** Who wrote a message, so a bot can show history without looking people up. */
+  private withAuthor(m: Message): BotMessage {
+    const u = m.webhook ? undefined : this.users.byId(m.authorId);
+    return { ...m, author: u ? { id: u.id, username: u.username, displayName: u.displayName } : null };
+  }
+
+  private history(bot: UserRecord, place: Place, page: { before?: number; after?: number; limit?: number }): BotMessage[] {
+    this.assertReads(bot, place.serverId);
+    return this.convos.messages(place.conversationId, page.before, page.limit, page.after).map((m) => this.withAuthor(m));
+  }
+
+  /** A channel's history (needs reads messages). `after` catches up from a message, oldest first. */
+  messages(bot: UserRecord, channelId: number, before?: number, limit?: number, after?: number): BotMessage[] {
+    const c = this.channel(bot, channelId);
+    return this.history(bot, { conversationId: c.conversationId, serverId: c.serverId, channelId: c.id, threadId: null }, { before, after, limit });
+  }
+
+  /** A thread's history (needs reads messages, like its channel's). */
+  threadMessages(bot: UserRecord, threadId: number, before?: number, limit?: number, after?: number): BotMessage[] {
+    const t = this.thread(bot, threadId);
+    return this.history(bot, { conversationId: t.conversationId, serverId: t.serverId, channelId: t.channelId, threadId: t.id }, { before, after, limit });
+  }
+
+  /** One message: the bot's own, one that speaks to it, or any where it reads messages. */
+  message(bot: UserRecord, messageId: number): BotMessage {
+    const m = this.convos.message(messageId);
+    if (!m || !this.convos.isMember(m.conversationId, bot.id)) throw new HttpError(404, "No such message");
+    const place = this.place(bot, m.conversationId);
+    if (m.authorId !== bot.id && !this.addressedTo(bot.id, m)) this.assertReads(bot, place.serverId);
+    return this.withAuthor(m);
+  }
+
+  /**
+   * Messages that speak to the bot (an @mention, or a reply to it), newest first, in every
+   * server it's in, with where each one is. `after` gives only newer ones, to catch up on what
+   * it missed while offline. These need no reads messages: people sent them to the bot.
+   */
+  mentions(bot: UserRecord, page: { before?: number; after?: number; limit?: number } = {}): MessageInPlace[] {
+    const n = Number.isFinite(page.limit) ? Math.max(1, Math.min(Math.floor(page.limit!), 50)) : 25;
+    const rows = this.db
+      .prepare(
+        `SELECT m.id FROM messages m
+         JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+         WHERE m.deleted_at IS NULL AND m.author_id != ? AND m.id < ? AND m.id > ?
+           AND (EXISTS (SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = ?)
+             OR EXISTS (SELECT 1 FROM messages r WHERE r.id = m.reply_to_id AND r.author_id = ? AND r.webhook_name IS NULL))
+         ORDER BY m.id DESC LIMIT ?`,
+      )
+      .all(bot.id, bot.id, page.before ?? Number.MAX_SAFE_INTEGER, page.after ?? 0, bot.id, bot.id, n) as { id: number }[];
+    return rows.flatMap(({ id }) => {
+      const m = this.convos.message(id);
+      if (!m) return [];
+      const u = m.webhook ? undefined : this.users.byId(m.authorId);
+      return [{ message: m, place: this.convos.place(m.conversationId, bot.id), author: u ? toPublic(u) : null }];
     });
   }
 
+  /** A channel's threads, open ones only unless `closed`. Previews need reads messages. */
+  channelThreads(bot: UserRecord, channelId: number, closed = false): Thread[] {
+    const c = this.channel(bot, channelId);
+    return this.threads.list(c.serverId, c.id, bot.id, closed).map((t) => this.threadView(bot, t));
+  }
+
+  /** A thread as the bot may see it: without the preview of its first message unless it reads there. */
+  threadView(bot: UserRecord, t: Thread): Thread {
+    return this.servers.botReads(t.serverId, bot.id) ? t : { ...t, preview: "" };
+  }
+
+  /**
+   * Starts a thread off a message (or gives the one it has), with an optional title. The title
+   * goes through automod like a message.
+   */
+  startThread(bot: UserRecord, messageId: number, title: unknown): { thread: Thread; created: boolean } {
+    const m = this.convos.message(messageId);
+    if (!m || !this.convos.isMember(m.conversationId, bot.id)) throw new HttpError(404, "No such message");
+    if (!m.thread) {
+      if (title !== undefined && title !== null && typeof title !== "string") throw new HttpError(400, "title is text");
+      this.ratelimit(bot.id, m.conversationId);
+      this.automod.checkMessage(m.conversationId, bot, typeof title === "string" ? title : "", true);
+    }
+    const out = this.threads.startFromMessage(m.id, bot.id, title);
+    if (out.created) {
+      this.gateway.send(this.threads.memberIds(out.thread), { type: "thread.updated", thread: out.thread });
+      const parent = this.convos.message(m.id);
+      if (parent) this.gateway.send(this.convos.memberIds(parent.conversationId), { type: "message.updated", message: parent });
+    }
+    return { thread: this.threadView(bot, out.thread), created: out.created };
+  }
+
   /** Posts a message as the bot, through automod like anyone else's. */
-  send(bot: UserRecord, channelId: number, input: { content?: unknown; buttons?: unknown }): Message {
+  send(bot: UserRecord, channelId: number, input: { content?: unknown; buttons?: unknown; replyTo?: unknown }): Message {
     const c = this.channel(bot, channelId);
     if (c.kind !== "text") throw new HttpError(400, "Bots can only post in text channels");
+    return this.postAt(bot, { conversationId: c.conversationId, serverId: c.serverId, channelId: c.id, threadId: null }, input);
+  }
+
+  /** Posts in a thread, like in its channel. Closed threads are read only. */
+  sendInThread(bot: UserRecord, threadId: number, input: { content?: unknown; buttons?: unknown; replyTo?: unknown }): Message {
+    const t = this.thread(bot, threadId);
+    return this.postAt(bot, { conversationId: t.conversationId, serverId: t.serverId, channelId: t.channelId, threadId: t.id }, input);
+  }
+
+  /** Replies to a message where it is: in its channel or thread. */
+  replyToMessage(bot: UserRecord, messageId: number, input: { content?: unknown; buttons?: unknown; ping?: unknown }): Message {
+    const m = this.convos.message(messageId);
+    if (!m || !this.convos.isMember(m.conversationId, bot.id)) throw new HttpError(404, "No such message");
+    const place = this.place(bot, m.conversationId);
+    if (place.threadId === null && this.servers.channelById(place.channelId)?.kind !== "text") throw new HttpError(400, "Bots can only post in text channels");
+    return this.postAt(bot, place, { ...input, replyTo: m.id });
+  }
+
+  private postAt(bot: UserRecord, place: Place, input: { content?: unknown; buttons?: unknown; replyTo?: unknown; ping?: unknown }): Message {
+    const blocked = this.threads.postBlocked(place.conversationId, bot.id);
+    if (blocked) throw new HttpError(403, blocked);
     const buttons = cleanButtons(input.buttons) ?? null;
-    const text = this.withMentions(c.conversationId, cleanBody(input.content));
-    this.ratelimit(bot.id, c.conversationId);
-    this.automod.checkMessage(c.conversationId, bot, text);
-    const m = this.convos.send(c.conversationId, bot.id, text, [], null, null, buttons);
-    this.announce(c.conversationId, m, "message.created");
+    const text = this.withMentions(place.conversationId, cleanBody(input.content));
+    if (input.ping !== undefined && typeof input.ping !== "boolean") throw new HttpError(400, "ping is true or false");
+    this.ratelimit(bot.id, place.conversationId);
+    this.automod.checkMessage(place.conversationId, bot, text);
+    const m = this.convos.send(place.conversationId, bot.id, text, [], null, null, buttons, { replyToId: input.replyTo, replyPing: input.ping });
+    this.announce(place.conversationId, m, "message.created");
     return m;
+  }
+
+  /**
+   * Reacts to a message the bot can see, or takes its reaction back. Counts toward its posting
+   * limit. Returns the message's reactions now.
+   */
+  react(bot: UserRecord, messageId: number, emoji: unknown, on: boolean): Reaction[] {
+    const m = this.convos.message(messageId);
+    if (!m || !this.convos.isMember(m.conversationId, bot.id)) throw new HttpError(404, "No such message");
+    const place = this.place(bot, m.conversationId);
+    if (m.deleted) throw new HttpError(409, "That message was deleted");
+    this.automod.assertNotTimedOut(place.serverId, bot.id);
+    this.ratelimit(bot.id, m.conversationId);
+    if (on) this.expressions.react(m.id, bot.id, emoji);
+    else this.expressions.unreact(m.id, bot.id, emoji);
+    const reactions = this.expressions.reactions([m.id]).get(m.id) ?? [];
+    this.gateway.send(this.convos.memberIds(m.conversationId), { type: "message.reactions", conversationId: m.conversationId, messageId: m.id, reactions });
+    return reactions;
+  }
+
+  /** Shows "<bot> is typing…" in a channel or thread for a few seconds, like a person's. */
+  typing(bot: UserRecord, conversationId: number): void {
+    this.place(bot, conversationId);
+    this.gateway.send(
+      this.convos.memberIds(conversationId).filter((u) => u !== bot.id),
+      { type: "typing", conversationId, userId: bot.id },
+    );
   }
 
   /** The bot's own message, or a 404. */
@@ -632,6 +819,7 @@ export class BotService {
     const memberIds = this.convos.memberIds(conversationId);
     // New messages go through notifications like anyone else's, so @mentions ping people and
     // their notification settings (all, mentions only, nothing, Do Not Disturb) are kept.
+    if (type === "message.created") this.onMessageCreated(m);
     if (type === "message.created" && this.notifications) {
       this.notifications.deliver(m, memberIds, m.authorId);
       return;

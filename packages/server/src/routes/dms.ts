@@ -225,11 +225,13 @@ export function dmRoutes(app: FastifyInstance, ctx: Context): void {
     return convos.get(cid, me.id);
   });
 
-  app.get<{ Params: { id: string }; Querystring: { before?: string; limit?: string } }>("/api/conversations/:id/messages", async (req) => {
+  /** ?before= pages back; ?after= gives what came after a message (oldest first), to catch up. */
+  app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string; limit?: string } }>("/api/conversations/:id/messages", async (req) => {
     const me = requireUser(req);
     const cid = id(req.params.id);
     member(cid, me.id);
-    return convos.messages(cid, req.query.before ? id(req.query.before) : undefined, req.query.limit ? Number(req.query.limit) : undefined);
+    const q = req.query;
+    return convos.messages(cid, q.before ? id(q.before) : undefined, q.limit ? Number(q.limit) : undefined, q.after ? id(q.after) : undefined);
   });
 
   /**
