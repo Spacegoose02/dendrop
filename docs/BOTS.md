@@ -19,7 +19,8 @@ messages later, or hear clicks.
   always a plain member: it can't be made an admin or given the server. Locked channels stay
   hidden from it unless it's picked for them.
 - **Reading is off by default, and each server decides.** A bot only hears about clicks on its
-  own buttons and its own messages. Its owner can turn on *reads messages*, which means it
+  own buttons, its own messages, and messages that speak to it: ones that @mention it or reply
+  to one of its messages (not `@everyone`). Someone who does that is talking to the bot. Its owner can turn on *reads messages*, which means it
   **asks** to read; it then gets the text of what's said in the channels it can see only in
   servers whose owner or admins allow it. They tick that when adding it, or later under the bot
   in the Bots tab, and can take it back any time. A bot added before it asked doesn't start
@@ -73,12 +74,26 @@ A session cookie never counts here, and a bot token counts nowhere else.
 | --- | --- |
 | `GET /me` | The bot. |
 | `GET /servers` | Servers it's in, with the channels it can see (each with its `id`) and `botAccess` `{ readsMessages }`: what that server lets it do. |
-| `GET /channels/:channelId/messages?before=&limit=` | History (needs *reads messages*, allowed by that server). Each message has `author` `{ id, username, displayName }`. |
-| `POST /channels/:channelId/messages` | `{ content, buttons? }`: posts in a text channel. |
+| `GET /channels/:channelId/messages?before=&after=&limit=` | History (needs *reads messages*, allowed by that server). Each message has `author` `{ id, username, displayName }`. `after` gives what came after a message, oldest first (`after=0`: from the start), to catch up. |
+| `POST /channels/:channelId/messages` | `{ content, buttons?, replyTo? }`: posts in a text channel; `replyTo` (a message id there) makes it a reply. |
+| `POST /channels/:channelId/typing` | Shows the bot typing for a few seconds. |
+| `GET /channels/:channelId/threads?closed=` | The channel's threads (a forum's posts), most recently active first. `preview` is empty where it doesn't read messages. |
+| `GET /threads/:id` | One thread. |
+| `GET /threads/:id/messages?before=&after=&limit=` | A thread's history, like a channel's (same *reads messages* rule). |
+| `POST /threads/:id/messages` | `{ content, buttons?, replyTo? }`: posts in a thread. Closed threads are read only. |
+| `POST /threads/:id/typing` | Shows the bot typing in a thread. |
+| `GET /mentions?after=&before=&limit=` | Messages that @mention the bot or reply to it, newest first, in every server, each with `place` (server, channel, thread) and `author`. `after` catches up on what it missed while offline. Needs no *reads messages*. |
+| `GET /messages/:id` | One message: its own, one that speaks to it, or any where it reads messages. |
+| `POST /messages/:id/reply` | `{ content, buttons?, ping? }`: replies where that message is (channel or thread). Pings its author unless `ping: false`. |
+| `POST /messages/:id/thread` | `{ title? }`: starts a thread off a channel message, or gives the one it has. |
+| `PUT /messages/:id/reactions/:emoji` | Reacts (`👍` URL-encoded, or a custom emoji token `<:name:id>`). `DELETE` takes it back. Gives the message's reactions. |
 | `PATCH /messages/:id` | `{ content?, buttons? }`: edits its own message. `buttons: null` or `[]` removes them. |
 | `DELETE /messages/:id` | Deletes its own message. |
 | `POST /interactions/:id/reply` | `{ content }`: answers a click; only the clicker sees it. Once per click, within 15 minutes. |
-| `GET /gateway` | WebSocket of events (send `{"type":"ping"}` to keep it alive). |
+| `GET /gateway?messages=` | WebSocket of events (send `{"type":"ping"}` to keep it alive). `?messages=mentions` sends only messages that speak to the bot, even where it reads everything. |
+
+Posts, edits, replies, reactions and new threads all count toward the posting limit and go through
+automod. For AI agents, [MCP.md](MCP.md) wraps all of this as tools.
 
 ### Mentions
 
@@ -114,7 +129,8 @@ out. A button with `url` instead of `id` just opens the link.
 
 Events come over the gateway and, if the bot has an **events address**, are POSTed there too:
 `ready`, `message.created`, `message.updated`, `server.updated`, `server.removed` and
-`interaction.created`. Each POST is JSON with these headers:
+`interaction.created`. `message.created` comes for its own messages, messages that @mention it or
+reply to it, and (where it reads messages) everyone else's, in channels and their threads. Each POST is JSON with these headers:
 
 - `X-Dendrop-Event`: the event type
 - `X-Dendrop-Timestamp`: Unix seconds
@@ -187,3 +203,5 @@ ws.on("message", async (raw) => {
 - Den Duty: post chore checks with Approve / Send back buttons and helpdesk answers through a
   bot instead of the plain "Den Duty" posts ([DENDUTY.md](DENDUTY.md)).
 - Slash commands, and bots holding custom server roles once those land.
+- Retrying events POSTed to an events address that didn't answer (for now, a bot catches up with
+  `GET /mentions?after=` and history's `?after=`), and files from bots.

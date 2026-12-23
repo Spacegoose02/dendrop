@@ -13,6 +13,18 @@ const id = (v: unknown): number => {
   return n;
 };
 
+/** ?before=&after=&limit= for history. `after=0` means from the very start. */
+const page = (q: { before?: string; after?: string; limit?: string }) => {
+  let after: number | undefined;
+  if (q.after !== undefined && q.after !== "") {
+    after = Number(q.after);
+    if (!Number.isInteger(after) || after < 0) throw new HttpError(400, "Bad after");
+  }
+  return { before: q.before ? id(q.before) : undefined, after, limit: q.limit ? Number(q.limit) : undefined };
+};
+type Page = { before?: string; after?: string; limit?: string };
+type Post = { content?: unknown; buttons?: unknown; replyTo?: unknown };
+
 /**
  * Bots, from both sides.
  *
@@ -32,6 +44,10 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
     sockets.delete(botId);
   };
 
+  // A bot's messages in a thread move its count and last activity, like anyone's.
+  bots.onMessageCreated = (m) => {
+    for (const fn of ctx.onMessageCreated) fn(m);
+  };
   bots.start();
   app.addHook("onClose", async () => {
     bots.stop();
@@ -196,14 +212,74 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
   /** The servers the bot is in, each with the channels it can see. */
   app.get("/api/bot/v1/servers", async (req) => servers.list(requireBot(req).id));
 
-  app.get<{ Params: { channelId: string }; Querystring: { before?: string; limit?: string } }>("/api/bot/v1/channels/:channelId/messages", async (req) => {
+  /** History (needs reads messages). ?before= pages back; ?after= catches up, oldest first. */
+  app.get<{ Params: { channelId: string }; Querystring: Page }>("/api/bot/v1/channels/:channelId/messages", async (req) => {
     const bot = requireBot(req);
-    return bots.messages(bot, id(req.params.channelId), req.query.before ? id(req.query.before) : undefined, req.query.limit ? Number(req.query.limit) : undefined);
+    const p = page(req.query);
+    return bots.messages(bot, id(req.params.channelId), p.before, p.limit, p.after);
   });
 
-  /** { content, buttons? }: posts in a text channel the bot is in. */
-  app.post<{ Params: { channelId: string }; Body: { content?: unknown; buttons?: unknown } }>("/api/bot/v1/channels/:channelId/messages", async (req) =>
+  /** { content, buttons?, replyTo? }: posts in a text channel the bot is in, optionally as a reply. */
+  app.post<{ Params: { channelId: string }; Body: Post }>("/api/bot/v1/channels/:channelId/messages", async (req) =>
     bots.send(requireBot(req), id(req.params.channelId), req.body ?? {}),
+  );
+
+  /** Shows the bot typing in a channel for a few seconds. */
+  app.post<{ Params: { channelId: string } }>("/api/bot/v1/channels/:channelId/typing", async (req) => {
+    const bot = requireBot(req);
+    bots.typing(bot, bots.channel(bot, id(req.params.channelId)).conversationId);
+    return { ok: true };
+  });
+
+  /** A channel's threads, most recently active first. ?closed=true includes closed ones. */
+  app.get<{ Params: { channelId: string }; Querystring: { closed?: string } }>("/api/bot/v1/channels/:channelId/threads", async (req) =>
+    bots.channelThreads(requireBot(req), id(req.params.channelId), req.query.closed === "true"),
+  );
+
+  app.get<{ Params: { id: string } }>("/api/bot/v1/threads/:id", async (req) => {
+    const bot = requireBot(req);
+    return bots.threadView(bot, bots.thread(bot, id(req.params.id)));
+  });
+
+  /** A thread's history, like a channel's. */
+  app.get<{ Params: { id: string }; Querystring: Page }>("/api/bot/v1/threads/:id/messages", async (req) => {
+    const p = page(req.query);
+    return bots.threadMessages(requireBot(req), id(req.params.id), p.before, p.limit, p.after);
+  });
+
+  /** { content, buttons?, replyTo? }: posts in a thread. */
+  app.post<{ Params: { id: string }; Body: Post }>("/api/bot/v1/threads/:id/messages", async (req) =>
+    bots.sendInThread(requireBot(req), id(req.params.id), req.body ?? {}),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/bot/v1/threads/:id/typing", async (req) => {
+    const bot = requireBot(req);
+    bots.typing(bot, bots.thread(bot, id(req.params.id)).conversationId);
+    return { ok: true };
+  });
+
+  /** Messages that @mention the bot or reply to it, newest first, with where each is. ?after= catches up. */
+  app.get<{ Querystring: Page }>("/api/bot/v1/mentions", async (req) => bots.mentions(requireBot(req), page(req.query)));
+
+  /** One message: its own, one that speaks to it, or any where it reads messages. */
+  app.get<{ Params: { id: string } }>("/api/bot/v1/messages/:id", async (req) => bots.message(requireBot(req), id(req.params.id)));
+
+  /** { content, buttons?, ping? }: replies to a message where it is (channel or thread). ping: false doesn't ping its author. */
+  app.post<{ Params: { id: string }; Body: { content?: unknown; buttons?: unknown; ping?: unknown } }>("/api/bot/v1/messages/:id/reply", async (req) =>
+    bots.replyToMessage(requireBot(req), id(req.params.id), req.body ?? {}),
+  );
+
+  /** { title? }: starts a thread off a message, or gives the one it has. */
+  app.post<{ Params: { id: string }; Body: { title?: unknown } }>("/api/bot/v1/messages/:id/thread", async (req) =>
+    bots.startThread(requireBot(req), id(req.params.id), req.body?.title).thread,
+  );
+
+  /** Reacts with an emoji ("👍", URL-encoded) or a custom emoji's token, or takes it back. */
+  app.put<{ Params: { id: string; emoji: string } }>("/api/bot/v1/messages/:id/reactions/:emoji", async (req) =>
+    bots.react(requireBot(req), id(req.params.id), req.params.emoji, true),
+  );
+  app.delete<{ Params: { id: string; emoji: string } }>("/api/bot/v1/messages/:id/reactions/:emoji", async (req) =>
+    bots.react(requireBot(req), id(req.params.id), req.params.emoji, false),
   );
 
   /** { content?, buttons? }: changes one of the bot's messages. buttons null or [] takes them away. */
@@ -222,8 +298,11 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
     return { ok: true };
   });
 
-  /** The bot gateway: the bot's events over a WebSocket. Only "ping" is listened to. */
-  app.get("/api/bot/v1/gateway", { websocket: true }, (socket, req) => {
+  /**
+   * The bot gateway: the bot's events over a WebSocket. Only "ping" is listened to.
+   * ?messages=mentions sends only messages that @mention the bot or reply to it.
+   */
+  app.get<{ Querystring: { messages?: string } }>("/api/bot/v1/gateway", { websocket: true }, (socket, req) => {
     const bot = bots.resolve(req.headers.authorization);
     // Browsers can't set this header on a WebSocket, so a page can't open one with someone's cookie.
     if (!bot) {
@@ -233,9 +312,13 @@ export function botRoutes(app: FastifyInstance, ctx: Context): void {
     let set = sockets.get(bot.id);
     if (!set) sockets.set(bot.id, (set = new Set()));
     set.add(socket);
-    const off = bots.connect(bot.id, (e) => {
-      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(e));
-    });
+    const off = bots.connect(
+      bot.id,
+      (e) => {
+        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(e));
+      },
+      { mentionsOnly: req.query.messages === "mentions" },
+    );
     socket.send(JSON.stringify({ type: "ready", user: toMe(bot) }));
     socket.on("message", (raw) => {
       try {

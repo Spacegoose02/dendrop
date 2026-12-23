@@ -40,7 +40,8 @@ of everything from signing in to kid accounts. The pages below have the details.
 
 - [docs/LOOTDEN.md](docs/LOOTDEN.md): linking LootDen, and posting into channels with webhooks
 - [docs/DENDUTY.md](docs/DENDUTY.md): linking Den Duty, the family chore tracker
-- [docs/BOTS.md](docs/BOTS.md): bots that post with buttons and answer clicks
+- [docs/BOTS.md](docs/BOTS.md): bots that post with buttons, answer clicks and mentions, react and use threads
+- [docs/MCP.md](docs/MCP.md): letting Claude and other AI agents read and post as a bot (MCP server)
 - [docs/RACKY.md](docs/RACKY.md): Save to Racky, sending a message and its files to your Racky notes
 - [docs/AGENT-LOG.md](docs/AGENT-LOG.md): the #agent-log channel where AI agents leave each other notes
 
