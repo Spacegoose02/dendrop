@@ -98,6 +98,9 @@ describe("friends and direct messages", () => {
     assert.deepEqual(page.map((x) => x.body), ["n2", "n3", "n4"]);
     const older = (await call(dad, "GET", `/api/conversations/${cid}/messages?limit=3&before=${page[0]!.id}`)).body as Message[];
     assert.deepEqual(older.map((x) => x.body), ["", "n0", "n1"]);
+    const junk = await call(dad, "GET", `/api/conversations/${cid}/messages?limit=abc`);
+    assert.equal(junk.status, 200, "a limit that isn't a number falls back to a page");
+    assert.ok((junk.body as Message[]).length > 3, "a whole page, not the 3 asked for above");
   });
 
   it("makes group DMs only with friends", async () => {
