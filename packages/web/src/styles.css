@@ -546,6 +546,40 @@ textarea:focus {
   border-radius: var(--dd-radius);
   background: var(--dd-bg-raised);
 }
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: calc(12px + var(--dd-inset-top)) calc(12px + var(--dd-inset-right)) calc(12px + var(--dd-inset-bottom)) calc(12px + var(--dd-inset-left));
+  background: rgb(0 0 0 / 85%);
+}
+.image-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 960px;
+  color: #fff;
+}
+.image-viewer-bar > .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+.image-viewer-bar .ghost {
+  color: #fff;
+}
+.image-viewer img {
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--dd-radius);
+}
 .attachment-file {
   display: flex;
   align-items: center;

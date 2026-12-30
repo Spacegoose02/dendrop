@@ -43,6 +43,7 @@ import { ProfileLink, StatusLine } from "./Profile.tsx";
 import { decryptFile, encryptFile, encryptMessage, keyring, reveal, type ChatMessage, type FileMeta } from "./e2ee.ts";
 import { EncryptionInfo } from "./EncryptionInfo.tsx";
 import { Modal } from "./Modal.tsx";
+import { ChatImage } from "./ImageViewer.tsx";
 import { CouplesKitDialog, useCouplesKit } from "./Couples.tsx";
 import { useColors } from "./colors.ts";
 import { conversationTitle, upsert, type History } from "./util.ts";
@@ -1552,9 +1553,7 @@ export function EncryptedAttachment({ m, a, meta, keyOverride }: { m: ChatMessag
   if (meta.ty.startsWith("audio/")) return <AudioPlayer name={meta.n} load={() => decryptFile(m, a, meta, keyOverride)} />;
   if (isImage) {
     return url ? (
-      <a href={url} target="_blank" rel="noreferrer" className="attachment-image">
-        <img src={url} alt={meta.n} />
-      </a>
+      <ChatImage url={url} name={meta.n} />
     ) : (
       <span className="attachment-file muted">Decrypting {meta.n}…</span>
     );
@@ -1584,11 +1583,7 @@ export function AttachmentView({ a }: { a: Attachment }) {
     );
   }
   if (INLINE_IMAGE_TYPES.includes(a.contentType)) {
-    return (
-      <a href={a.url} target="_blank" rel="noreferrer" className="attachment-image">
-        <img src={a.url} alt={a.name} loading="lazy" />
-      </a>
-    );
+    return <ChatImage url={a.url} name={a.name} lazy />;
   }
   return (
     <a href={a.url} className="attachment-file" download={a.name}>
