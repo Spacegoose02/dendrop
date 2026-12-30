@@ -466,6 +466,9 @@ label {
   right: 16px;
   top: -12px;
   display: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 32px);
   background: var(--dd-bg-raised);
   border: 1px solid var(--dd-border);
   border-radius: var(--dd-radius-sm);
@@ -517,15 +520,28 @@ textarea:focus {
   .back {
     display: inline-block;
   }
-  /* No hover on phones: tap one of your messages to show Edit and Delete. */
+  /* No hover on phones: tap a message to show its buttons. They go on a row of their own under
+     the message, so they never squeeze the text into a thin column beside them. */
+  .msg {
+    flex-wrap: wrap;
+  }
   .msg:hover .msg-actions {
     display: none;
   }
   .msg:focus-within .msg-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     position: static;
+    flex-basis: 100%;
+    max-width: none;
+    margin: 2px 0 0 48px;
     border: 0;
     background: none;
+  }
+  .msg:focus-within .msg-actions button {
+    font-size: 14px;
+    padding: 4px 6px;
   }
   .msg:focus {
     outline: none;
